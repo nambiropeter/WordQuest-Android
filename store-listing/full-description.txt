@@ -1,4 +1,4 @@
-Two classic puzzle games in one app, with no ads and no internet required.
+Two classic puzzle games in one app, free to play and no internet required.
 
 WordQuest pairs a relaxed word search with a quick-fire trivia quiz across eight themed collections — Animals, Geography, Movies & TV, Science, Sports, Food & Cooking, History, and Music. Every theme holds 1,000 levels in each mode, so there is always another puzzle waiting.
 
@@ -15,11 +15,12 @@ PROGRESS
 Levels unlock as you play, grouped into ten difficulty tiers of 100. Earn up to three stars on a level by finishing under par time without spending a hint, collect coins along the way, and pick up where you left off in any theme.
 
 MADE TO STAY OUT OF YOUR WAY
-• No ads of any kind
-• No analytics or tracking
+• Free, with light ads: a short break every 10 games, plus an optional ad for a bonus hint when you run out
+• Ads are served by Meta Audience Network
+• No analytics
 • No account or sign-up
 • No internet needed to play
-• Works fully offline, start to finish
+• Every puzzle and mode works offline
 
 The app follows your system light or dark setting, or you can pin it to either. Sound effects and haptic feedback each have their own switch in Settings.
 

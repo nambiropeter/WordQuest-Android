@@ -2,25 +2,19 @@ package com.mamatiquest.app.services
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import com.google.android.gms.ads.AdError
-import com.google.android.gms.ads.AdListener
-import com.google.android.gms.ads.AdLoader
-import com.google.android.gms.ads.AgeRestrictedTreatment
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.FullScreenContentCallback
-import com.google.android.gms.ads.LoadAdError
-import com.google.android.gms.ads.MobileAds
-import com.google.android.gms.ads.interstitial.InterstitialAd
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
-import com.google.android.gms.ads.RequestConfiguration
-import com.google.android.gms.ads.nativead.NativeAd
-import com.google.android.gms.ads.nativead.NativeAdOptions
-import com.google.android.gms.ads.rewarded.RewardedAd
-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
-import com.google.android.ump.ConsentInformation
-import com.google.android.ump.ConsentRequestParameters
-import com.google.android.ump.UserMessagingPlatform
+import com.facebook.ads.Ad
+import com.facebook.ads.AdError
+import com.facebook.ads.AdSettings
+import com.facebook.ads.AudienceNetworkAds
+import com.facebook.ads.InterstitialAd
+import com.facebook.ads.InterstitialAdListener
+import com.facebook.ads.NativeAdListener
+import com.facebook.ads.NativeBannerAd
+import com.facebook.ads.RewardedVideoAd
+import com.facebook.ads.RewardedVideoAdListener
 import com.mamatiquest.app.BuildConfig
 import com.mamatiquest.app.models.GameMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,37 +23,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * AdMob, kept deliberately out of the way of play: an opt-in rewarded ad (extra
- * hint), native ads drawn as the app's own cards on menu screens (see
- * NativeAdCard), and one interstitial after every 10th solo game of each mode —
- * shown only once the player leaves the result screen, never mid-game.
- * The Play listing targets all ages (Families policy), so every request is
- * child-directed and capped at G-rated content, and AD_ID is stripped in the manifest.
- * Debug builds use Google's sample ad units so test taps never hit real inventory.
- * iOS counterpart: `Services/Ads/AdsManager.swift`.
+ * Meta Audience Network, kept deliberately out of the way of play: an opt-in
+ * rewarded video (extra hint), native banner ads drawn as the app's own cards on
+ * menu screens (see NativeAdCard), and one interstitial after every 10th solo
+ * game of each mode — shown only once the player leaves the result screen, never mid-game.
+ * The Play listing targets ages 13+ (Meta doesn't serve child-directed apps), so
+ * the Families-policy restrictions the AdMob build carried no longer apply.
+ * Debug builds turn on Meta's test mode so test taps never hit real inventory.
+ * iOS still uses AdMob: `Services/Ads/AdsManager.swift`.
  */
 object AdsManager {
     private const val TAG = "AdsManager"
-    private val INTERSTITIAL_ID =
-        if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/1033173712" else "ca-app-pub-7633404067070211/9808457199"
-    private val NATIVE_ID =
-        if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/2247696110" else "ca-app-pub-7633404067070211/2224557209"
-    private val REWARDED_ID =
-        if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/5224354917" else "ca-app-pub-7633404067070211/4643585412"
+    // Placements in Monetization Manager > WordQuest > Android app > "Ad Space for android".
+    private const val INTERSTITIAL_ID = "1012769471850062_1012769605183382"
+    private const val NATIVE_BANNER_ID = "1012769471850062_1012769598516716"
+    private const val REWARDED_ID = "1012769471850062_1012769608516715"
 
     private val initStarted = AtomicBoolean(false)
     private val _isReady = MutableStateFlow(false)
-    /** True once consent allows requests and the SDK is initialized. */
+    /** True once the SDK is initialized and requests can go out. */
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
-
-    private val _privacyOptionsRequired = MutableStateFlow(false)
-    /** True where the law (e.g. GDPR) requires a way to revisit the consent choice; drives Settings' row. */
-    val privacyOptionsRequired: StateFlow<Boolean> = _privacyOptionsRequired.asStateFlow()
 
     private val _rewardedAvailable = MutableStateFlow(false)
     val rewardedAvailable: StateFlow<Boolean> = _rewardedAvailable.asStateFlow()
 
-    private var rewardedAd: RewardedAd? = null
+    private var rewardedAd: RewardedVideoAd? = null
     private var rewardedLoading = false
 
     /** Solo games of one mode between interstitials (word search and trivia count separately). */
@@ -68,86 +56,101 @@ object AdsManager {
     private var interstitialAd: InterstitialAd? = null
     private var interstitialLoading = false
 
-    /**
-     * Gathers GDPR/US-state consent through Google's UMP form (shown only where
-     * required, and only if a message is configured in AdMob), then starts the SDK.
-     */
+    /** Wait after a failed load (offline, no fill) before asking again; Meta asks for 30s+. */
+    private const val RETRY_DELAY_MS = 60_000L
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Called while an interstitial or rewarded ad is on screen; cleared once it closes. */
+    private var onInterstitialClosed: (() -> Unit)? = null
+    private var onRewardedEarned: (() -> Unit)? = null
+    private var onRewardedClosed: (() -> Unit)? = null
+
     fun start(activity: Activity) {
-        val consent = UserMessagingPlatform.getConsentInformation(activity)
-        consent.requestConsentInfoUpdate(
-            activity,
-            ConsentRequestParameters.Builder().setTagForUnderAgeOfConsent(true).build(),
-            {
-                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                    _privacyOptionsRequired.value = consent.privacyOptionsRequirementStatus ==
-                        ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
-                    if (consent.canRequestAds()) initialize(activity)
-                }
-            },
-            { error ->
-                Log.w(TAG, "Consent info update failed (${error.errorCode}): ${error.message}")
-                if (consent.canRequestAds()) initialize(activity)
-            },
-        )
-        // Consent from a previous session lets ads start without waiting on the network.
-        if (consent.canRequestAds()) initialize(activity)
-    }
-
-    /** Re-opens Google's consent form so the player can change their ad privacy choice. */
-    fun showPrivacyOptions(activity: Activity) {
-        UserMessagingPlatform.showPrivacyOptionsForm(activity) {}
-    }
-
-    private fun initialize(activity: Activity) {
         if (!initStarted.compareAndSet(false, true)) return
         val appContext = activity.applicationContext
-        MobileAds.setRequestConfiguration(
-            RequestConfiguration.Builder()
-                .setAgeRestrictedTreatment(AgeRestrictedTreatment.CHILD)
-                .setMaxAdContentRating(RequestConfiguration.MAX_AD_CONTENT_RATING_G)
-                .build(),
-        )
-        MobileAds.initialize(appContext) {
-            _isReady.value = true
-            loadRewarded(appContext)
-            loadInterstitial(appContext)
-        }
+        if (BuildConfig.DEBUG) AdSettings.setTestMode(true)
+        AudienceNetworkAds.buildInitSettings(appContext)
+            .withInitListener { result ->
+                if (!result.isSuccess) {
+                    Log.w(TAG, "Audience Network init failed: ${result.message}")
+                    return@withInitListener
+                }
+                _isReady.value = true
+                loadRewarded(appContext)
+                loadInterstitial(appContext)
+            }
+            .initialize()
     }
 
     private fun loadRewarded(context: Context) {
         if (rewardedAd != null || rewardedLoading) return
         rewardedLoading = true
-        RewardedAd.load(context, REWARDED_ID, AdRequest.Builder().build(), object : RewardedAdLoadCallback() {
-            override fun onAdLoaded(ad: RewardedAd) {
+        val ad = RewardedVideoAd(context, REWARDED_ID)
+        val listener = object : RewardedVideoAdListener {
+            override fun onAdLoaded(loaded: Ad) {
                 rewardedLoading = false
                 rewardedAd = ad
                 _rewardedAvailable.value = true
             }
 
-            override fun onAdFailedToLoad(error: LoadAdError) {
-                Log.w(TAG, "Rewarded failed to load: $error")
+            override fun onError(failed: Ad?, error: AdError) {
+                Log.w(TAG, "Rewarded failed to load (${error.errorCode}): ${error.errorMessage}")
                 rewardedLoading = false
                 rewardedAd = null
                 _rewardedAvailable.value = false
+                ad.destroy()
+                mainHandler.postDelayed({ loadRewarded(context) }, RETRY_DELAY_MS)
             }
-        })
+
+            override fun onRewardedVideoCompleted() {
+                onRewardedEarned?.invoke()
+                onRewardedEarned = null
+            }
+
+            override fun onRewardedVideoClosed() {
+                ad.destroy()
+                onRewardedClosed?.invoke()
+                onRewardedClosed = null
+                onRewardedEarned = null
+                loadRewarded(context)
+            }
+
+            override fun onAdClicked(clicked: Ad) {}
+            override fun onLoggingImpression(shown: Ad) {}
+        }
+        ad.loadAd(ad.buildLoadAdConfig().withAdListener(listener).build())
     }
 
     private fun loadInterstitial(context: Context) {
         if (interstitialAd != null || interstitialLoading) return
         interstitialLoading = true
-        InterstitialAd.load(context, INTERSTITIAL_ID, AdRequest.Builder().build(), object : InterstitialAdLoadCallback() {
-            override fun onAdLoaded(ad: InterstitialAd) {
+        val ad = InterstitialAd(context, INTERSTITIAL_ID)
+        val listener = object : InterstitialAdListener {
+            override fun onAdLoaded(loaded: Ad) {
                 interstitialLoading = false
                 interstitialAd = ad
             }
 
-            override fun onAdFailedToLoad(error: LoadAdError) {
-                Log.w(TAG, "Interstitial failed to load: $error")
+            override fun onError(failed: Ad?, error: AdError) {
+                Log.w(TAG, "Interstitial failed (${error.errorCode}): ${error.errorMessage}")
                 interstitialLoading = false
-                interstitialAd = null
+                if (interstitialAd === ad) interstitialAd = null
+                ad.destroy()
+                mainHandler.postDelayed({ loadInterstitial(context) }, RETRY_DELAY_MS)
             }
-        })
+
+            override fun onInterstitialDismissed(dismissed: Ad) {
+                ad.destroy()
+                onInterstitialClosed?.invoke()
+                onInterstitialClosed = null
+                loadInterstitial(context)
+            }
+
+            override fun onInterstitialDisplayed(shown: Ad) {}
+            override fun onAdClicked(clicked: Ad) {}
+            override fun onLoggingImpression(shown: Ad) {}
+        }
+        ad.loadAd(ad.buildLoadAdConfig().withAdListener(listener).build())
     }
 
     /**
@@ -163,45 +166,55 @@ object AdsManager {
             GameMode.WORD_SEARCH -> "wordSearchGamesSinceInterstitial"
         }
         val played = prefs.getInt(key, 0) + 1
-        val ad = interstitialAd
+        val ad = interstitialAd?.takeIf { it.isAdLoaded && !it.isAdInvalidated }
         if (played < GAMES_PER_INTERSTITIAL || ad == null) {
             prefs.edit().putInt(key, played).apply()
-            if (ad == null && _isReady.value) loadInterstitial(activity.applicationContext)
+            if (ad == null) discardStaleInterstitial(activity.applicationContext)
             then()
             return
         }
         prefs.edit().putInt(key, 0).apply()
         interstitialAd = null
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() {
-                then()
-                loadInterstitial(activity.applicationContext)
-            }
-
-            override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                then()
-                loadInterstitial(activity.applicationContext)
-            }
+        onInterstitialClosed = then
+        if (!ad.show()) {
+            onInterstitialClosed = null
+            ad.destroy()
+            then()
+            loadInterstitial(activity.applicationContext)
         }
-        ad.show(activity)
     }
 
-    /** Loads one native ad for a menu card; [onLoaded] isn't called if nothing fills. */
-    fun loadNative(context: Context, onLoaded: (NativeAd) -> Unit) {
-        AdLoader.Builder(context, NATIVE_ID)
-            .forNativeAd(onLoaded)
-            .withAdListener(object : AdListener() {
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    Log.w(TAG, "Native failed to load: $error")
-                }
-            })
-            .withNativeAdOptions(
-                NativeAdOptions.Builder()
-                    .setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT)
-                    .build(),
-            )
-            .build()
-            .loadAd(AdRequest.Builder().build())
+    /** Meta ads expire after about an hour; drop an expired one so a fresh one loads. */
+    private fun discardStaleInterstitial(context: Context) {
+        if (!_isReady.value) return
+        interstitialAd?.let {
+            it.destroy()
+            interstitialAd = null
+        }
+        loadInterstitial(context)
+    }
+
+    /**
+     * Loads one native banner ad for a menu card; [onLoaded] isn't called if
+     * nothing fills. The caller owns the ad and must destroy() it.
+     */
+    fun loadNativeBanner(context: Context, onLoaded: (NativeBannerAd) -> Unit) {
+        val ad = NativeBannerAd(context, NATIVE_BANNER_ID)
+        val listener = object : NativeAdListener {
+            override fun onAdLoaded(loaded: Ad) {
+                if (ad.isAdInvalidated) ad.destroy() else onLoaded(ad)
+            }
+
+            override fun onError(failed: Ad?, error: AdError) {
+                Log.w(TAG, "Native banner failed (${error.errorCode}): ${error.errorMessage}")
+                ad.destroy()
+            }
+
+            override fun onMediaDownloaded(downloaded: Ad) {}
+            override fun onAdClicked(clicked: Ad) {}
+            override fun onLoggingImpression(shown: Ad) {}
+        }
+        ad.loadAd(ad.buildLoadAdConfig().withAdListener(listener).build())
     }
 
     /**
@@ -209,24 +222,23 @@ object AdsManager {
      * watched it through; [onFinished] runs once the ad is gone either way.
      */
     fun showRewarded(activity: Activity, onReward: () -> Unit, onFinished: () -> Unit = {}) {
-        val ad = rewardedAd ?: run {
+        val ad = rewardedAd
+        rewardedAd = null
+        _rewardedAvailable.value = false
+        if (ad == null || !ad.isAdLoaded || ad.isAdInvalidated) {
+            ad?.destroy()
             loadRewarded(activity.applicationContext)
             onFinished()
             return
         }
-        rewardedAd = null
-        _rewardedAvailable.value = false
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() {
-                onFinished()
-                loadRewarded(activity.applicationContext)
-            }
-
-            override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                onFinished()
-                loadRewarded(activity.applicationContext)
-            }
+        onRewardedEarned = onReward
+        onRewardedClosed = onFinished
+        if (!ad.show()) {
+            onRewardedEarned = null
+            onRewardedClosed = null
+            ad.destroy()
+            loadRewarded(activity.applicationContext)
+            onFinished()
         }
-        ad.show(activity) { onReward() }
     }
 }

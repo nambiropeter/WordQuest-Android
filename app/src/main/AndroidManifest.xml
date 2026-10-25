@@ -14,18 +14,16 @@
          drop mDNS packets unless the app holds a multicast lock. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- Families policy (the listing includes under-13s): ads must not use the Advertising ID
-         or Privacy Sandbox ad APIs, so drop the permissions play-services-ads merges in. -->
-    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
+    <!-- Merged in by the Audience Network SDK too; declared here so the Play Console
+         Advertising ID declaration ("yes, for advertising") stays obviously true. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:name=".WordQuestApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.WordQuest">
@@ -51,16 +49,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-
-        <!-- AdMob app ID for the "WordQuest" Android app. Ad unit IDs live in AdsManager. -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-7633404067070211~3957364712" />
-        <!-- Turns off the debug-only "native ad validator" popup, which otherwise lingers
-             over the game screens after leaving a menu with a test native ad. -->
-        <meta-data
-            android:name="com.google.android.gms.ads.flag.NATIVE_AD_DEBUGGER_ENABLED"
-            android:value="false" />
 
         <!-- Play Games Services v2. The SDK's PlayGamesInitProvider starts at process
              launch regardless, so this meta-data must be present for sign-in to ever

@@ -1,7 +1,6 @@
 package com.mamatiquest.app.ui.components
 
 import android.content.Context
-import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -10,9 +9,7 @@ import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT as MATCH
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT as WRAP
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,16 +29,19 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.google.android.gms.ads.nativead.NativeAd
-import com.google.android.gms.ads.nativead.NativeAdView
+import com.facebook.ads.AdOptionsView
+import com.facebook.ads.MediaView
+import com.facebook.ads.NativeAdLayout
+import com.facebook.ads.NativeBannerAd
 import com.mamatiquest.app.services.AdsManager
 import com.mamatiquest.app.ui.theme.WordQuestPurple
 
 /**
- * A native ad drawn as one of the app's own cards — same shape, spacing and
- * colors as Home's "Suggested" card — with a clear "Ad" label (required by
- * AdMob policy). Takes no space until an ad has actually loaded.
- * iOS counterpart: `NativeAdCard` in `Services/Ads/NativeAdCard.swift`.
+ * A Meta native banner ad drawn as one of the app's own cards — same shape,
+ * spacing and colors as Home's "Suggested" card — with the advertiser name,
+ * a "Sponsored" label and the AdChoices icon (all required by Audience Network
+ * policy). Takes no space until an ad has actually loaded.
+ * iOS counterpart (AdMob): `NativeAdCard` in `Services/Ads/NativeAdCard.swift`.
  */
 @Composable
 fun NativeAdCard(modifier: Modifier = Modifier) {
@@ -49,10 +49,10 @@ fun NativeAdCard(modifier: Modifier = Modifier) {
     if (!ready) return
 
     val context = LocalContext.current
-    var ad by remember { mutableStateOf<NativeAd?>(null) }
+    var ad by remember { mutableStateOf<NativeBannerAd?>(null) }
     DisposableEffect(Unit) {
         var disposed = false
-        AdsManager.loadNative(context) { loaded -> if (disposed) loaded.destroy() else ad = loaded }
+        AdsManager.loadNativeBanner(context) { loaded -> if (disposed) loaded.destroy() else ad = loaded }
         onDispose {
             disposed = true
             ad?.destroy()
@@ -87,37 +87,32 @@ private data class CardColors(
 )
 
 /**
- * Plain Views rather than Compose: AdMob tracks impressions and clicks through
- * the asset Views registered on [NativeAdView], so each asset has to be a real View.
+ * Plain Views rather than Compose: Audience Network tracks impressions and clicks
+ * through the Views registered with the ad, so each asset has to be a real View.
  */
 private class NativeCard(context: Context, colors: CardColors) {
-    val root = NativeAdView(context).also { it.tag = this }
+    val root = NativeAdLayout(context).also { it.tag = this }
     private val resources = context.resources
-    private val icon = ImageView(context)
+    private val content = LinearLayout(context)
+    private val icon = MediaView(context)
+    private val badge = TextView(context)
+    private val adOptions = FrameLayout(context)
     private val headline = TextView(context)
     private val body = TextView(context)
     private val cta = TextView(context)
+    private var bound: NativeBannerAd? = null
 
     init {
-        val content = LinearLayout(context).apply {
+        content.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
             background = rounded(colors.background, dp(18).toFloat())
         }
 
-        icon.apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) =
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
-            }
-        }
         content.addView(icon, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
 
-        val badge = TextView(context).apply {
-            text = "Ad"
+        badge.apply {
             setTextColor(colors.body)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             typeface = Typeface.DEFAULT_BOLD
@@ -161,23 +156,23 @@ private class NativeCard(context: Context, colors: CardColors) {
         content.addView(cta)
 
         root.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
-
-        root.iconView = icon
-        root.headlineView = headline
-        root.bodyView = body
-        root.callToActionView = cta
+        root.addView(adOptions, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END))
     }
 
-    fun bind(ad: NativeAd) {
-        headline.text = ad.headline
-        body.text = ad.body
-        body.visibility = if (ad.body.isNullOrBlank()) View.GONE else View.VISIBLE
-        cta.text = ad.callToAction
-        cta.visibility = if (ad.callToAction.isNullOrBlank()) View.GONE else View.VISIBLE
-        val drawable = ad.icon?.drawable
-        icon.setImageDrawable(drawable)
-        icon.visibility = if (drawable == null) View.GONE else View.VISIBLE
-        root.setNativeAd(ad)
+    fun bind(ad: NativeBannerAd) {
+        if (bound === ad) return
+        bound?.unregisterView()
+        bound = ad
+        badge.text = ad.sponsoredTranslation?.takeIf { it.isNotBlank() } ?: "Ad"
+        headline.text = ad.advertiserName
+        val bodyText = ad.adBodyText?.takeIf { it.isNotBlank() } ?: ad.adSocialContext
+        body.text = bodyText
+        body.visibility = if (bodyText.isNullOrBlank()) View.GONE else View.VISIBLE
+        cta.text = ad.adCallToAction
+        cta.visibility = if (ad.hasCallToAction()) View.VISIBLE else View.GONE
+        adOptions.removeAllViews()
+        adOptions.addView(AdOptionsView(root.context, ad, root))
+        ad.registerViewForInteraction(content, icon, listOf(icon, headline, cta))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

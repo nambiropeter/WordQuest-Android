@@ -1,6 +1,5 @@
 package com.mamatiquest.app.ui.screens.settings
 
-import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mamatiquest.app.BuildConfig
 import com.mamatiquest.app.data.ProgressStore
-import com.mamatiquest.app.services.AdsManager
 import com.mamatiquest.app.services.AppAppearance
 import com.mamatiquest.app.services.SettingsStore
 import kotlinx.coroutines.launch
@@ -58,7 +56,6 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val soundEnabled by settingsStore.soundEnabled.collectAsState()
     val hapticsEnabled by settingsStore.hapticsEnabled.collectAsState()
-    val privacyOptionsRequired by AdsManager.privacyOptionsRequired.collectAsState()
     val appearance by settingsStore.appearance.collectAsState()
     val showSuggestions by settingsStore.showSuggestions.collectAsState()
 
@@ -132,15 +129,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                 LabeledRow("Total Stars", "$totalStars")
                 LabeledRow("Coins", "$totalCoins")
                 LabeledRow("Levels Completed", "$levelsCompleted")
-            }
-
-            // Only where the law (e.g. GDPR) requires a way to change the ad consent choice.
-            if (privacyOptionsRequired) {
-                SettingsSection(title = "Ads") {
-                    TextButton(onClick = { (context as? Activity)?.let(AdsManager::showPrivacyOptions) }) {
-                        Text("Ad Privacy Choices")
-                    }
-                }
             }
 
             if (BuildConfig.DEBUG) {
