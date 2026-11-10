@@ -14,11 +14,18 @@ import com.mamatiquest.app.data.LevelCatalog
 import com.mamatiquest.app.models.GameTheme
 import com.mamatiquest.app.models.MultiplayerMessage
 import com.mamatiquest.app.models.NetworkQuestion
+import com.mamatiquest.app.models.PARTY_VERSION
+import com.mamatiquest.app.models.PartyMode
+import com.mamatiquest.app.models.PartyMsg
+import com.mamatiquest.app.models.PartyPlayer
+import com.mamatiquest.app.models.PartyReactions
+import com.mamatiquest.app.models.PartyRoundKind
 import com.mamatiquest.app.models.PlayerInfo
 import com.mamatiquest.app.models.PlayerScore
 import com.mamatiquest.app.models.TriviaQuestion
 import com.mamatiquest.app.services.GameServicesReporter
 import com.mamatiquest.app.services.LocalMultiplayerService
+import com.mamatiquest.app.services.PartyHost
 import com.mamatiquest.app.services.PlayGamesReporter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,8 +65,23 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var connectingToHostId by mutableStateOf<String?>(null)
 
-    var selectedTheme by mutableStateOf<GameTheme?>(null)
+    /** Theme ids picked in the room; empty = Mixed (all themes); several = a multi-theme game. */
+    var selectedThemeIds by mutableStateOf<List<String>>(emptyList())
+        private set
     var questionCount by mutableIntStateOf(8)
+
+    // Party modes (Duel, Tug of War, Word Battle) — see PartyHost / PartyModels.
+    var mode by mutableStateOf(PartyMode.CLASSIC)
+        private set
+    var draft by mutableStateOf(true)
+        private set
+    var partyPlayers by mutableStateOf<List<PartyPlayer>>(emptyList())
+        private set
+    var party by mutableStateOf(PartyState())
+        private set
+    private var partyHost: PartyHost? = null
+    /** hello `v` per player id; missing = an older WordQuest (Classic only). */
+    private val versions = mutableMapOf<String, Int>()
 
     var questions by mutableStateOf<List<NetworkQuestion>>(emptyList())
         private set
@@ -110,14 +132,25 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         setupService()
         service?.startHosting()
         players = listOf(PlayerInfo(myId, playerName))
+        partyHost = PartyHost(myId, playerName, contentStore) { msg ->
+            service?.send(MultiplayerMessage.Party(msg))
+            applyParty(msg)
+        }.also { host -> host.update { it.copy(themeIds = selectedThemeIds) } }
         phase = MultiplayerPhase.LOBBY
     }
 
     fun startGame() {
         val svc = service ?: return
         if (role != MultiplayerRole.HOST) return
-        val theme = selectedTheme ?: MIXED_THEME
-        val qs = LevelCatalog.randomQuestions(contentStore, selectedTheme, questionCount)
+        if (mode != PartyMode.CLASSIC) {
+            val host = partyHost ?: return
+            if (startProblem != null) return
+            host.sync(players)
+            host.start()
+            return
+        }
+        val theme = classicTheme
+        val qs = LevelCatalog.randomQuestions(contentStore, selectedThemeIds, questionCount)
         if (qs.isEmpty()) return
         fullQuestions = qs
         themeForGame = theme
@@ -220,6 +253,14 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /** Debug-only test hook: join a host by address instead of discovery. */
+    fun debugJoinAddress(address: String, port: Int) {
+        role = MultiplayerRole.CLIENT
+        setupService()
+        phase = MultiplayerPhase.BROWSING
+        service?.debugConnect(address, port)
+    }
+
     fun joinHost(host: LocalMultiplayerService.DiscoveredHost) {
         connectingToHostId = host.endpointId
         service?.requestConnection(host.endpointId)
@@ -242,7 +283,7 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun handlePeerConnected(endpointId: String) {
-        service?.send(MultiplayerMessage.Hello(PlayerInfo(myId, playerName)), to = listOf(endpointId))
+        service?.send(MultiplayerMessage.Hello(PlayerInfo(myId, playerName), PARTY_VERSION), to = listOf(endpointId))
         if (role == MultiplayerRole.HOST) broadcastLobby()
     }
 
@@ -250,7 +291,10 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         val id = endpointIdToPlayerId[endpointId] ?: return
         players = players.filterNot { it.id == id }
         endpointIdToPlayerId.remove(endpointId)
-        if (role == MultiplayerRole.HOST) broadcastLobby()
+        if (role == MultiplayerRole.HOST) {
+            partyHost?.remove(id)
+            broadcastLobby()
+        }
     }
 
     private fun broadcastLobby() {
@@ -261,6 +305,7 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         when (message) {
             is MultiplayerMessage.Hello -> {
                 endpointIdToPlayerId[endpointId] = message.player.id
+                versions[message.player.id] = message.v ?: 1
                 if (role == MultiplayerRole.HOST && players.none { it.id == message.player.id }) {
                     players = players + message.player
                     // Defensive: if this Hello arrives after startGame() already snapshotted
@@ -268,12 +313,15 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
                     cumulativeScores.putIfAbsent(message.player.id, PlayerScore(message.player.id, message.player.name, 0, 0))
                     broadcastLobby()
                 }
+                if (role == MultiplayerRole.HOST && partyHost?.isInLobby == true) partyHost?.sync(players)
             }
             is MultiplayerMessage.LobbyState -> {
                 if (role != MultiplayerRole.CLIENT) return
                 players = message.players
                 questionCount = message.questionCount
-                phase = MultiplayerPhase.LOBBY
+                // Only the first lobbyState moves a guest into the room; later ones
+                // (sent whenever someone joins) must not pull them out of a game.
+                if (phase == MultiplayerPhase.BROWSING || phase == MultiplayerPhase.ROLE_SELECT) phase = MultiplayerPhase.LOBBY
             }
             is MultiplayerMessage.GameStart -> {
                 questions = message.questions
@@ -306,6 +354,14 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
             is MultiplayerMessage.PlayerLeft -> {
                 players = players.filterNot { it.id == message.playerId }
             }
+            is MultiplayerMessage.Party -> {
+                if (role == MultiplayerRole.HOST) {
+                    val id = endpointIdToPlayerId[endpointId] ?: return
+                    partyHost?.handle(message.party, id)
+                } else {
+                    applyParty(message.party)
+                }
+            }
         }
     }
 
@@ -324,6 +380,12 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun leaveGame() {
         timerJob?.cancel()
+        partyHost?.stop()
+        partyHost = null
+        party = PartyState()
+        partyPlayers = emptyList()
+        versions.clear()
+        mode = PartyMode.CLASSIC
         service?.disconnect()
         service = null
         phase = MultiplayerPhase.ROLE_SELECT
@@ -337,8 +399,201 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         cumulativeScores.clear()
     }
 
+    // region Party modes
+
+    fun theme(id: String?): GameTheme = if (id == null || id == "mixed") MIXED_THEME else contentStore.theme(id)
+
+    /** Theme shown for a Classic game: the one picked, or "Mixed" for several/all. */
+    val classicTheme: GameTheme get() = if (selectedThemeIds.size == 1) theme(selectedThemeIds[0]) else MIXED_THEME
+
+    fun partyPlayer(id: String?) = partyPlayers.firstOrNull { it.id == id }
+    val myTeam: Int get() = partyPlayer(myId)?.teamIndex ?: 0
+    fun teamScore(team: Int) = partyPlayers.filter { it.teamIndex == team }.sumOf { party.scores[it.id] ?: 0 }
+    fun versionOf(id: String): Int? = versions[id]
+
+    val outdatedPlayers: List<String>
+        get() = players.filter { it.id != myId && (versions[it.id] ?: 1) < PARTY_VERSION }.map { it.name }
+
+    val startProblem: String?
+        get() = if (!isHost || mode == PartyMode.CLASSIC) null else partyHost?.startProblem(outdatedPlayers)
+
+    fun setPartyMode(newMode: PartyMode) { if (isHost) partyHost?.update { it.copy(mode = newMode) } }
+    fun setDraftEnabled(on: Boolean) { if (isHost) partyHost?.update { it.copy(draft = on) } }
+
+    fun toggleTheme(id: String?) {
+        val all = contentStore.themes.map { it.id }
+        var ids = selectedThemeIds.toMutableList()
+        if (id == null) ids.clear() else if (!ids.remove(id)) ids.add(id)
+        if (ids.size == all.size) ids.clear()
+        val sorted = all.filter { it in ids }
+        selectedThemeIds = sorted
+        partyHost?.update { it.copy(themeIds = sorted) }
+    }
+
+    fun isThemeSelected(id: String?) = if (id == null) selectedThemeIds.isEmpty() else id in selectedThemeIds
+
+    fun addBot() = partyHost?.addBot()
+    fun removeBot(id: String) = partyHost?.removeBot(id)
+    fun moveToTeam(id: String, team: Int) = partyHost?.setTeam(id, team)
+
+    private fun sendParty(msg: PartyMsg) {
+        if (isHost) partyHost?.handle(msg, myId) else service?.send(MultiplayerMessage.Party(msg))
+    }
+
+    fun setMyTeam(team: Int) {
+        if (isHost) moveToTeam(myId, team) else sendParty(PartyMsg("setTeam", team = team))
+    }
+
+    fun partyAnswer(choice: Int) {
+        val q = party.question ?: return
+        if (party.stage != PartyState.Stage.QUESTION || q.myChoice != null) return
+        if (q.kind == PartyRoundKind.STEAL) {
+            val mine = (q.buzzerId == myId && q.stealerId == null) || q.stealerId == myId
+            if (!mine || choice in q.disabled) return
+        }
+        party = party.copy(question = q.copy(myChoice = choice))
+        sendParty(PartyMsg("answer", qid = q.qid, choice = choice))
+    }
+
+    fun partyBuzz() {
+        val q = party.question ?: return
+        if (party.stage != PartyState.Stage.QUESTION || q.kind != PartyRoundKind.STEAL || q.buzzerId != null) return
+        sendParty(PartyMsg("buzz", qid = q.qid))
+    }
+
+    fun partyPick(themeId: String) {
+        if (party.stage == PartyState.Stage.PICK && party.pick?.chooserId == myId) sendParty(PartyMsg("pick", themeId = themeId))
+    }
+
+    fun partyClaim(word: String, cells: List<Int>) = sendParty(PartyMsg("claim", word = word, cells = cells))
+    fun partyReact(tag: String) = sendParty(PartyMsg("reaction", tag = tag))
+
+    /** Host: return everyone from the results screen to the room to change mode/teams. */
+    fun backToRoom() {
+        val host = partyHost ?: return
+        if (!isHost) return
+        host.stop()
+        phase = MultiplayerPhase.LOBBY
+        broadcastLobby()
+        host.sync(players)
+        host.broadcastRoom(reason = "lobby")
+    }
+
+    private fun applyParty(msg: PartyMsg) {
+        val now = System.currentTimeMillis()
+        when (msg.type) {
+            "room" -> {
+                msg.players?.let { partyPlayers = it }
+                mode = msg.mode ?: PartyMode.CLASSIC
+                draft = msg.draft ?: true
+                selectedThemeIds = msg.themeIds ?: emptyList()
+                if (!isHost && phase == MultiplayerPhase.RESULTS && msg.reason == "lobby") phase = MultiplayerPhase.LOBBY
+            }
+            "pickStart" -> {
+                beginPartyMatchIfNeeded()
+                party = party.copy(pick = msg, pickEndsMs = now + (msg.seconds ?: 10) * 1000L, stage = PartyState.Stage.PICK)
+            }
+            "roundStart" -> {
+                beginPartyMatchIfNeeded()
+                party = party.copy(roundInfo = msg, stage = PartyState.Stage.ROUND_INTRO)
+            }
+            "question" -> {
+                beginPartyMatchIfNeeded()
+                party = party.copy(
+                    question = PartyState.Question(
+                        qid = msg.qid ?: 0, text = msg.text ?: "", options = msg.options ?: emptyList(),
+                        seconds = msg.seconds ?: 10, multiplier = msg.multiplier ?: 1, kind = PartyRoundKind.of(msg.roundKind),
+                        index = msg.index ?: 0, count = msg.count ?: 0, themeId = msg.themeId ?: "mixed",
+                    ),
+                    reveal = null, stage = PartyState.Stage.QUESTION,
+                )
+            }
+            "lockedIn" -> {
+                val q = party.question ?: return
+                val id = msg.playerId ?: return
+                if (q.qid == msg.qid) party = party.copy(question = q.copy(locked = q.locked + id))
+            }
+            "buzzed" -> {
+                val q = party.question ?: return
+                if (q.qid == msg.qid) party = party.copy(question = q.copy(buzzerId = msg.playerId, buzzEndsMs = now + (msg.seconds ?: 6) * 1000L))
+            }
+            "stealOpen" -> {
+                val q = party.question ?: return
+                if (q.qid != msg.qid) return
+                party = party.copy(
+                    question = q.copy(stealerId = msg.playerId, disabled = msg.disabled ?: emptyList(),
+                        stealEndsMs = now + (msg.seconds ?: 6) * 1000L, myChoice = if (msg.playerId == myId) null else q.myChoice),
+                    scores = msg.scores ?: party.scores,
+                )
+            }
+            "reveal" -> {
+                if (party.question?.qid != msg.qid) return
+                party = party.copy(reveal = msg, stage = PartyState.Stage.REVEAL, scores = msg.scores ?: party.scores,
+                    streaks = msg.streaks ?: party.streaks, rope = msg.rope ?: party.rope)
+            }
+            "roundEnd" -> party = party.copy(scores = msg.scores ?: party.scores, stage = PartyState.Stage.ROUND_END)
+            "battleStart" -> {
+                beginPartyMatchIfNeeded(force = true)
+                party = party.copy(battle = PartyState.Battle(msg.grid ?: emptyList(), msg.words ?: emptyList(), now + (msg.seconds ?: 150) * 1000L),
+                    stage = PartyState.Stage.BATTLE)
+            }
+            "claimed" -> {
+                val word = msg.word ?: return
+                val id = msg.playerId ?: return
+                val b = party.battle ?: return
+                party = party.copy(battle = b.copy(claims = b.claims + (word to PartyState.Claim(id, msg.cells ?: emptyList()))),
+                    scores = msg.scores ?: party.scores)
+            }
+            "matchEnd" -> {
+                party = party.copy(scores = msg.scores ?: party.scores, rope = msg.rope ?: party.rope, result = msg)
+                finishPartyMatch(msg)
+            }
+            "reaction" -> {
+                val id = msg.playerId ?: return
+                floatText(id, PartyReactions.label(msg.tag ?: return))
+            }
+            "playerLeft" -> {
+                val id = msg.playerId ?: return
+                partyPlayer(id)?.let { floatText(id, "${it.name} left") }
+                partyPlayers = partyPlayers.filterNot { it.id == id }
+            }
+        }
+    }
+
+    private fun beginPartyMatchIfNeeded(force: Boolean = false) {
+        if (phase == MultiplayerPhase.PLAYING && !force) return
+        party = PartyState(scores = partyPlayers.associate { it.id to 0 })
+        phase = MultiplayerPhase.PLAYING
+    }
+
+    private fun floatText(playerId: String, text: String) {
+        val item = PartyState.Floating(playerId = playerId, text = text)
+        party = party.copy(floating = party.floating + item)
+        viewModelScope.launch {
+            delay(2400)
+            party = party.copy(floating = party.floating.filterNot { it.id == item.id })
+        }
+    }
+
+    /** Converts the party result into the classic scores list so the existing results screen works unchanged. */
+    private fun finishPartyMatch(msg: PartyMsg) {
+        val stats = (msg.stats ?: emptyList()).associateBy { it.playerId }
+        scores = partyPlayers.map { p ->
+            PlayerScore(p.id, p.name, party.scores[p.id] ?: 0,
+                stats[p.id]?.let { if (mode == PartyMode.BATTLE) it.words else it.correct } ?: 0)
+        }.sortedByDescending { it.score }
+        phase = MultiplayerPhase.RESULTS
+        val iWon = if (mode == PartyMode.DUEL) msg.winnerId == myId else (msg.winnerTeam ?: -1) == myTeam
+        if (iWon && partyPlayers.any { !it.isBot && it.id != myId }) {
+            gameServices.reportAchievement(GameServicesReporter.AchievementId.MULTIPLAYER_CHAMPION)
+        }
+    }
+
+    // endregion
+
     override fun onCleared() {
         super.onCleared()
+        partyHost?.stop()
         timerJob?.cancel()
         service?.disconnect()
     }

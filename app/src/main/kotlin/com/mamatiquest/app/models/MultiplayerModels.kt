@@ -33,7 +33,7 @@ data class NetworkQuestion(val text: String, val options: List<String>)
 sealed class MultiplayerMessage {
     @Serializable
     @SerialName("hello")
-    data class Hello(val player: PlayerInfo) : MultiplayerMessage()
+    data class Hello(val player: PlayerInfo, val v: Int? = null) : MultiplayerMessage()
 
     @Serializable
     @SerialName("lobbyState")
@@ -79,6 +79,11 @@ sealed class MultiplayerMessage {
     @Serializable
     @SerialName("playerLeft")
     data class PlayerLeft(val playerId: String) : MultiplayerMessage()
+
+    /** Party modes (Duel, Tug of War, Word Battle) — see PartyModels.kt. */
+    @Serializable
+    @SerialName("party")
+    data class Party(val party: PartyMsg) : MultiplayerMessage()
 }
 
 object WireFormat {

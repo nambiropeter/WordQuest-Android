@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import com.mamatiquest.app.ui.components.ShareCard
 import com.mamatiquest.app.ui.components.rememberShareCardSharer
 import com.mamatiquest.app.viewmodels.MultiplayerViewModel
+import com.mamatiquest.app.models.PartyMode
+import com.mamatiquest.app.models.PartyTeams
+import com.mamatiquest.app.models.toColorInt
+import androidx.compose.material.icons.filled.Tune
 
 /** Android counterpart to iOS's `MultiplayerResultsView`. */
 @Composable
@@ -47,6 +51,22 @@ fun MultiplayerResultsScreen(vm: MultiplayerViewModel, onLeave: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = Color(0xFFFFC107), modifier = Modifier.height(46.dp))
             Text("Game Over", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+            partyHeadline(vm)?.let { (text, color) ->
+                Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color ?: MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (vm.mode.isTeamMode) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (team in 0..1) {
+                        val c = Color(PartyTeams.colors[team].toColorInt())
+                        Surface(shape = RoundedCornerShape(14.dp), color = c.copy(alpha = 0.12f), modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(PartyTeams.names[team], style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = c)
+                                Text("${vm.teamScore(team)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
+            }
             vm.myRank?.let { rank ->
                 Text(
                     "You finished #$rank of ${vm.scores.size}",
@@ -96,6 +116,10 @@ fun MultiplayerResultsScreen(vm: MultiplayerViewModel, onLeave: () -> Unit) {
                     Icon(Icons.Filled.Replay, contentDescription = null)
                     Text(" Play Again", fontWeight = FontWeight.Bold)
                 }
+                OutlinedButton(onClick = { vm.backToRoom() }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Icon(Icons.Filled.Tune, contentDescription = null)
+                    Text(" Change Mode or Teams", fontWeight = FontWeight.SemiBold)
+                }
             } else {
                 Text(
                     "Waiting for the host to start a new round…",
@@ -109,6 +133,23 @@ fun MultiplayerResultsScreen(vm: MultiplayerViewModel, onLeave: () -> Unit) {
             }
         }
     }
+}
+
+private fun partyHeadline(vm: MultiplayerViewModel): Pair<String, Color?>? {
+    val r = vm.party.result ?: return null
+    if (vm.mode == PartyMode.CLASSIC) return null
+    if (vm.mode == PartyMode.DUEL) {
+        if (r.reason == "left") return "Your rival left the game" to null
+        return when (r.winnerId) {
+            vm.myId -> "You won the duel!" to Color(0xFF4CAF50)
+            "" -> "It's a draw!" to null
+            else -> "${vm.partyPlayer(r.winnerId)?.name ?: "Your rival"} won the duel" to null
+        }
+    }
+    val w = r.winnerTeam ?: -1
+    if (w < 0) return "It's a draw!" to null
+    val c = Color(PartyTeams.colors[w].toColorInt())
+    return (if (w == vm.myTeam) "Your team won!" else "${PartyTeams.names[w]} won") to c
 }
 
 @Composable

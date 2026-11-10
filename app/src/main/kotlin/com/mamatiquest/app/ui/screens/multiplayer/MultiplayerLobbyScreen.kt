@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mamatiquest.app.models.GameTheme
+import com.mamatiquest.app.models.PartyMode
 import com.mamatiquest.app.services.LocalMultiplayerService
 import com.mamatiquest.app.viewmodels.MultiplayerPhase
 import com.mamatiquest.app.viewmodels.MultiplayerViewModel
@@ -62,8 +63,34 @@ fun MultiplayerLobbyScreen(initialTheme: GameTheme?, onBack: () -> Unit) {
     LaunchedEffect(initialTheme) {
         if (!appliedInitialTheme && initialTheme != null) {
             appliedInitialTheme = true
-            vm.selectedTheme = initialTheme
+            vm.toggleTheme(initialTheme.id)
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val debug = PartyDebugLaunch
+        if (!debug.active || vm.phase != MultiplayerPhase.ROLE_SELECT) return@LaunchedEffect
+        val mode = debug.mode
+        val address = debug.joinAddress
+        if (address != null) {
+            val (host, port) = address.split(":").let { it[0] to it[1].toInt() }
+            vm.debugJoinAddress(host, port)
+            debug.joinAddress = null
+        } else if (debug.join) {
+            vm.startBrowsing()
+            while (vm.discoveredHosts.isEmpty()) kotlinx.coroutines.delay(500)
+            vm.joinHost(vm.discoveredHosts.first())
+        } else if (mode != null) {
+            vm.startHosting()
+            vm.setPartyMode(mode)
+            repeat(if (mode == PartyMode.DUEL) 1 else debug.bots) { vm.addBot() }
+            if (debug.start) {
+                kotlinx.coroutines.delay(debug.startAfterSeconds * 1000L)
+                vm.startGame()
+            }
+        }
+        debug.mode = null
+        debug.join = false
     }
 
     fun leaveAndPop() {
@@ -99,7 +126,7 @@ fun MultiplayerLobbyScreen(initialTheme: GameTheme?, onBack: () -> Unit) {
                 MultiplayerPhase.ROLE_SELECT -> RoleSelectContent(vm)
                 MultiplayerPhase.BROWSING -> BrowsingContent(vm)
                 MultiplayerPhase.LOBBY -> MultiplayerRoomScreen(vm)
-                MultiplayerPhase.PLAYING -> MultiplayerGameScreen(vm)
+                MultiplayerPhase.PLAYING -> if (vm.mode == PartyMode.CLASSIC) MultiplayerGameScreen(vm) else PartyGameScreen(vm)
                 MultiplayerPhase.RESULTS -> MultiplayerResultsScreen(vm, onLeave = { leaveAndPop() })
             }
         }

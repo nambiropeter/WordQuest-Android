@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.mamatiquest.app.ui.screens.multiplayer.PartyDebugLaunch.read(intent)
         enableEdgeToEdge()
 
         // Mirrors iOS's RootView `.task` block: authenticate with the game

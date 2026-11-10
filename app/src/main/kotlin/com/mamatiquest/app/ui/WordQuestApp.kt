@@ -53,6 +53,9 @@ fun WordQuestApp() {
     WordQuestTheme(appearance = appearance) {
         val navController = rememberNavController()
 
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (com.mamatiquest.app.ui.screens.multiplayer.PartyDebugLaunch.active) navController.navigate(MultiplayerRoute(null))
+        }
         NavHost(navController = navController, startDestination = HomeRoute) {
             composable<HomeRoute> {
                 HomeScreen(

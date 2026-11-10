@@ -116,6 +116,20 @@ object LevelCatalog {
      * Pulls a genuinely random (non-seeded) set of questions across one theme,
      * or mixed across all themes when [theme] is null. Used for local multiplayer.
      */
+    /** Multi-theme version: questions from every id in [themeIds] (empty = all themes). */
+    fun randomQuestions(contentStore: ContentStore, themeIds: List<String>, count: Int): List<TriviaQuestion> {
+        val ids = themeIds.ifEmpty { contentStore.themes.map { it.id } }
+        return ids.flatMap { contentStore.questions(it) }.shuffled().take(count).map { data ->
+            val order = data.options.indices.shuffled()
+            TriviaQuestion(
+                text = data.q,
+                options = order.map { data.options[it] },
+                correctIndex = order.indexOf(data.answer),
+                difficulty = data.difficulty,
+            )
+        }
+    }
+
     fun randomQuestions(contentStore: ContentStore, theme: GameTheme?, count: Int): List<TriviaQuestion> {
         val pool = if (theme != null) {
             contentStore.questions(theme.id)

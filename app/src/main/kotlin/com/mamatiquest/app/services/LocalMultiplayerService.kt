@@ -227,6 +227,17 @@ class LocalMultiplayerService(context: Context, private val localName: String) {
         })
     }
 
+    /** Debug-only: connect straight to `address:port` (e.g. an iOS simulator host at 10.0.2.2). */
+    fun debugConnect(address: String, port: Int, endpointId: String = "host") {
+        scope.launch {
+            try {
+                addConnection(endpointId, Socket(address, port))
+            } catch (e: Exception) {
+                Log.w(TAG, "debug connect failed: ${e.message}")
+            }
+        }
+    }
+
     // endregion
 
     private fun addConnection(id: String, socket: Socket) {
