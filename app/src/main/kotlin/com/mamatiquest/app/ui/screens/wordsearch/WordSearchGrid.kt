@@ -2,6 +2,7 @@ package com.mamatiquest.app.ui.screens.wordsearch
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import com.mamatiquest.app.services.HapticsManager
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +62,10 @@ fun WordSearchGrid(vm: WordSearchViewModel, modifier: Modifier = Modifier) {
                         vm.beginSelection(gridPositionFor(offset, cellSize, gridSize))
                     },
                     onDrag = { change, _ ->
+                        val before = vm.currentSelection.size
                         vm.updateSelection(gridPositionFor(change.position, cellSize, gridSize))
+                        // A light tick for every letter the drag picks up or drops.
+                        if (vm.currentSelection.size != before && vm.currentSelection.size > 1) HapticsManager.selection()
                     },
                     onDragEnd = { vm.endSelection() },
                     onDragCancel = { vm.endSelection() },

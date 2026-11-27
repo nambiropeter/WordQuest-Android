@@ -12,6 +12,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.mamatiquest.app.models.GameMode
 import com.mamatiquest.app.models.GameTheme
+import com.mamatiquest.app.data.ContentStore
+import com.mamatiquest.app.data.ProgressStore
+import com.mamatiquest.app.services.ContinueTracker
+import com.mamatiquest.app.services.DeepLinkBus
+import com.mamatiquest.app.services.DeepLinks
 import com.mamatiquest.app.services.HapticsManager
 import com.mamatiquest.app.services.SettingsStore
 import com.mamatiquest.app.services.SoundManager
@@ -56,6 +61,18 @@ fun WordQuestApp() {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             if (com.mamatiquest.app.ui.screens.multiplayer.PartyDebugLaunch.active) navController.navigate(MultiplayerRoute(null))
         }
+        // Widget and launcher-shortcut links (wordquest://, same as iOS).
+        val pendingLink by DeepLinkBus.pending.collectAsState()
+        LaunchedEffect(pendingLink) {
+            val uri = pendingLink ?: return@LaunchedEffect
+            DeepLinkBus.pending.value = null
+            navController.openDeepLink(uri, context)
+        }
+        // Keep the widget and "Continue" shortcut current as levels are completed.
+        val progressStore = remember { ProgressStore.getInstance(context) }
+        val wsResults by progressStore.wordSearchResults.collectAsState()
+        val triviaResults by progressStore.triviaResults.collectAsState()
+        LaunchedEffect(wsResults, triviaResults) { ContinueTracker.refresh(context) }
         NavHost(navController = navController, startDestination = HomeRoute) {
             composable<HomeRoute> {
                 HomeScreen(
@@ -98,6 +115,7 @@ fun WordQuestApp() {
                 typeMap = mapOf(typeOf<GameTheme>() to GameThemeNavType),
             ) { backStackEntry ->
                 val route = backStackEntry.toRoute<WordSearchGameRoute>()
+                LaunchedEffect(route) { ContinueTracker.played(context, GameMode.WORD_SEARCH, route.theme) }
                 WordSearchScreen(
                     theme = route.theme,
                     level = route.level,
@@ -119,6 +137,7 @@ fun WordQuestApp() {
                 typeMap = mapOf(typeOf<GameTheme>() to GameThemeNavType),
             ) { backStackEntry ->
                 val route = backStackEntry.toRoute<TriviaGameRoute>()
+                LaunchedEffect(route) { ContinueTracker.played(context, GameMode.TRIVIA, route.theme) }
                 TriviaScreen(
                     theme = route.theme,
                     level = route.level,
@@ -146,6 +165,31 @@ fun WordQuestApp() {
                 val route = backStackEntry.toRoute<MultiplayerRoute>()
                 MultiplayerLobbyScreen(initialTheme = route.theme, onBack = { navController.popBackStack() })
             }
+        }
+    }
+}
+
+/** Same routing as iOS's RootView.open(_:): continue / play a mode (optionally a theme) / multiplayer. */
+private fun androidx.navigation.NavController.openDeepLink(uri: android.net.Uri, context: android.content.Context) {
+    val content = ContentStore.getInstance(context)
+    val progress = ProgressStore.getInstance(context)
+    fun play(mode: GameMode, theme: GameTheme) {
+        val level = progress.furthestReachedLevel(mode, theme)
+        navigate(LevelMapRoute(mode, theme))
+        navigate(if (mode == GameMode.WORD_SEARCH) WordSearchGameRoute(theme, level) else TriviaGameRoute(theme, level))
+    }
+    popToHome()
+    val parts = uri.pathSegments
+    when (uri.host) {
+        "continue" -> ContinueTracker.load(context)?.let { s ->
+            DeepLinks.modeOf(s.mode)?.let { play(it, content.theme(s.themeId)) }
+        }
+        "multiplayer" -> navigate(MultiplayerRoute(null))
+        "play" -> {
+            val mode = DeepLinks.modeOf(parts.getOrNull(0)) ?: return
+            val themeId = parts.getOrNull(1)
+            if (themeId != null && content.themes.any { it.id == themeId }) play(mode, content.theme(themeId))
+            else navigate(ThemeSelectRoute(mode))
         }
     }
 }

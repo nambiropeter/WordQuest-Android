@@ -15,8 +15,8 @@ android {
         applicationId = "com.mamatiquest.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.0.6"
     }
 
     // Release signing reads a local, git-ignored keystore.properties (storeFile, storePassword,
@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.play.services.games.v2)
     implementation(libs.audience.network.sdk)
+    implementation(libs.androidx.glance.appwidget)
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
 }

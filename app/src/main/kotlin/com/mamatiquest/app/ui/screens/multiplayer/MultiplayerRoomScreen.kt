@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mamatiquest.app.data.ContentStore
 import com.mamatiquest.app.models.GameTheme
-import com.mamatiquest.app.models.PARTY_VERSION
 import com.mamatiquest.app.models.PartyMode
 import com.mamatiquest.app.models.PartyTeams
 import com.mamatiquest.app.models.toColorInt
@@ -78,13 +77,13 @@ fun MultiplayerRoomScreen(vm: MultiplayerViewModel) {
                                 onClick = { vm.setPartyMode(mode) },
                                 shape = SegmentedButtonDefaults.itemShape(index = index, count = PartyMode.entries.size),
                                 icon = {},
-                            ) { Text(mode.title, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            ) { Text(mode.pickerTitle, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
                         }
                     }
                     Text(vm.mode.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (vm.mode == PartyMode.BATTLE) "WORD THEMES" else "THEMES", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (vm.mode.isWordSearch) "WORD THEMES" else "THEMES", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         if (vm.selectedThemeIds.size > 1) "Multi-theme: ${vm.selectedThemeIds.size} picked" else "Tap several to mix themes",
@@ -211,7 +210,7 @@ private fun PlayerRow(vm: MultiplayerViewModel, id: String, name: String, bot: B
         when {
             id == vm.myId -> Text("(You)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             bot -> Text("(Bot)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            vm.isHost && vm.mode != PartyMode.CLASSIC && (vm.versionOf(id) ?: 1) < PARTY_VERSION ->
+            vm.isHost && vm.mode != PartyMode.CLASSIC && (vm.versionOf(id) ?: 1) < vm.mode.minVersion ->
                 Text("needs update", style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF9800))
         }
         Spacer(modifier = Modifier.weight(1f))
@@ -342,7 +341,8 @@ private fun PlayerList(vm: MultiplayerViewModel) {
         ) {
             Column {
                 listed.forEachIndexed { index, player ->
-                    PlayerRow(vm, player.first, player.second, player.third, MaterialTheme.colorScheme.primary)
+                    PlayerRow(vm, player.first, player.second, player.third,
+                        if (vm.mode == PartyMode.RACE) Color(vm.claimColorHex(player.first).toColorInt()) else MaterialTheme.colorScheme.primary)
                     if (index < listed.size - 1) {
                         androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(start = 44.dp))
                     }

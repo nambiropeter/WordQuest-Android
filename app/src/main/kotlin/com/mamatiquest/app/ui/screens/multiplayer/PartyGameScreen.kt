@@ -186,6 +186,11 @@ private fun ScoreStrip(vm: MultiplayerViewModel, tint: Color) {
     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (vm.mode.isTeamMode) {
             for (t in 0..1) ScoreCapsule(PartyTeams.names[t], vm.teamScore(t), teamColor(t), vm.myTeam == t)
+        } else if (vm.mode == PartyMode.RACE) {
+            // Leader first, each racer in their word colour.
+            vm.partyPlayers.sortedByDescending { vm.party.scores[it.id] ?: 0 }.forEach { p ->
+                ScoreCapsule(p.name, vm.party.scores[p.id] ?: 0, Color(vm.claimColorHex(p.id).toColorInt()), p.id == vm.myId)
+            }
         } else {
             vm.partyPlayers.forEach { p ->
                 ScoreCapsule(
@@ -426,7 +431,7 @@ private fun BattleStage(vm: MultiplayerViewModel) {
     var selection by remember { mutableStateOf(listOf<Int>()) }
     val measurer = rememberTextMeasurer()
     val letterColor = MaterialTheme.colorScheme.onSurface
-    val mine = teamColor(vm.myTeam)
+    val mine = Color(vm.claimColorHex(vm.myId).toColorInt())
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DeadlineBar(battle.endsAtMs, PartyHost.BATTLE_SECONDS.toDouble(), mine)
@@ -444,7 +449,13 @@ private fun BattleStage(vm: MultiplayerViewModel) {
                                 start = cellAt(pos, cellPx)
                                 selection = if (start >= 0) listOf(start) else emptyList()
                             },
-                            onDrag = { change, _ -> if (start >= 0) selection = straightLine(start, change.position, cellPx) },
+                            onDrag = { change, _ ->
+                                if (start >= 0) {
+                                    val next = straightLine(start, change.position, cellPx)
+                                    if (next.size != selection.size && next.size > 1) com.mamatiquest.app.services.HapticsManager.selection()
+                                    selection = next
+                                }
+                            },
                             onDragEnd = {
                                 val sel = selection
                                 selection = emptyList()
@@ -460,8 +471,7 @@ private fun BattleStage(vm: MultiplayerViewModel) {
                 ) {
                     fun center(idx: Int) = Offset((idx % N + 0.5f) * cellPx, (idx / N + 0.5f) * cellPx)
                     battle.claims.values.forEach { c ->
-                        val team = vm.partyPlayer(c.playerId)?.teamIndex ?: 0
-                        if (c.cells.isNotEmpty()) drawLine(teamColor(team).copy(alpha = 0.4f), center(c.cells.first()), center(c.cells.last()),
+                        if (c.cells.isNotEmpty()) drawLine(Color(vm.claimColorHex(c.playerId).toColorInt()).copy(alpha = 0.4f), center(c.cells.first()), center(c.cells.last()),
                             strokeWidth = cellPx * 0.78f, cap = StrokeCap.Round)
                     }
                     if (selection.size > 1) drawLine(mine.copy(alpha = 0.5f), center(selection.first()), center(selection.last()),
@@ -479,7 +489,7 @@ private fun BattleStage(vm: MultiplayerViewModel) {
             battle.words.forEach { word ->
                 val claimer = vm.partyPlayer(battle.claims[word]?.playerId)
                 Surface(shape = RoundedCornerShape(50),
-                    color = claimer?.let { teamColor(it.teamIndex).copy(alpha = 0.2f) } ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                    color = claimer?.let { Color(vm.claimColorHex(it.id).toColorInt()).copy(alpha = 0.2f) } ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
                     Text(word, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                         textDecoration = if (claimer != null) TextDecoration.LineThrough else null,
                         color = if (claimer != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,

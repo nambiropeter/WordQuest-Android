@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the launcher icon (iOS: Home Screen Quick Actions). "Continue"
+     is added at runtime by ContinueTracker. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="word_search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_wordsearch"
+        android:shortcutShortLabel="@string/shortcut_word_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="wordquest://play/wordSearch"
+            android:targetClass="com.mamatiquest.app.MainActivity"
+            android:targetPackage="com.mamatiquest.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="trivia"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_trivia"
+        android:shortcutShortLabel="@string/shortcut_trivia">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="wordquest://play/trivia"
+            android:targetClass="com.mamatiquest.app.MainActivity"
+            android:targetPackage="com.mamatiquest.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="multiplayer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_party"
+        android:shortcutShortLabel="@string/shortcut_party_short"
+        android:shortcutLongLabel="@string/shortcut_party">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="wordquest://multiplayer"
+            android:targetClass="com.mamatiquest.app.MainActivity"
+            android:targetPackage="com.mamatiquest.app" />
+    </shortcut>
+</shortcuts>

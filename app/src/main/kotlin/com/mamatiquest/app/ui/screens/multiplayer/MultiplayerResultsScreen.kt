@@ -146,6 +146,13 @@ private fun partyHeadline(vm: MultiplayerViewModel): Pair<String, Color?>? {
             else -> "${vm.partyPlayer(r.winnerId)?.name ?: "Your rival"} won the duel" to null
         }
     }
+    if (vm.mode == PartyMode.RACE) {
+        return when (r.winnerId) {
+            vm.myId -> "You won the race!" to Color(0xFF4CAF50)
+            "", null -> "It's a tie at the top!" to null
+            else -> "${vm.partyPlayer(r.winnerId)?.name ?: "A rival"} won the race" to null
+        }
+    }
     val w = r.winnerTeam ?: -1
     if (w < 0) return "It's a draw!" to null
     val c = Color(PartyTeams.colors[w].toColorInt())

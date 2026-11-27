@@ -127,7 +127,12 @@ class PartyHost(
         players = players.filterNot { it.id == playerId }
         if (isInLobby) return broadcastRoom()
         emit(PartyMsg("playerLeft", playerId = playerId))
-        if (settings.mode == PartyMode.DUEL || !(0..1).all { t -> players.any { it.teamIndex == t } }) finish("left")
+        val over = when (settings.mode) {
+            PartyMode.DUEL -> true
+            PartyMode.RACE -> players.size < 2
+            else -> !(0..1).all { t -> players.any { it.teamIndex == t } }
+        }
+        if (over) finish("left")
     }
 
     fun addBot() {
@@ -165,6 +170,7 @@ class PartyHost(
         return when (settings.mode) {
             PartyMode.CLASSIC -> null
             PartyMode.DUEL -> if (players.size == 2) null else "A duel needs exactly 2 players. Wait for a friend or add a bot."
+            PartyMode.RACE -> if (players.size >= 2) null else "A race needs at least 2 players. Wait for friends or add a bot."
             else -> if ((0..1).all { t -> players.any { it.teamIndex == t } }) null else "Each team needs at least one player."
         }
     }
@@ -184,7 +190,7 @@ class PartyHost(
         when (settings.mode) {
             PartyMode.DUEL -> if (settings.draft) beginPick() else startRound("mixed")
             PartyMode.TUG -> startRound("mixed")
-            PartyMode.BATTLE -> startBattle()
+            PartyMode.BATTLE, PartyMode.RACE -> startBattle()
             PartyMode.CLASSIC -> Unit
         }
     }
@@ -543,6 +549,11 @@ class PartyHost(
                 val t0 = teamScore(0)
                 val t1 = teamScore(1)
                 winnerTeam = if (reason == "left") remainingTeam() else if (t0 > t1) 0 else if (t1 > t0) 1 else -1
+            }
+            PartyMode.RACE -> {
+                // Highest score wins; "" = a tie at the top.
+                val ranked = players.sortedByDescending { scores[it.id] ?: 0 }
+                winnerId = if (ranked.size >= 2 && (scores[ranked[0].id] ?: 0) == (scores[ranked[1].id] ?: 0)) "" else ranked.firstOrNull()?.id ?: ""
             }
             PartyMode.CLASSIC -> Unit
         }

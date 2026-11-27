@@ -30,16 +30,24 @@ object LevelCatalog {
 
     private fun themeSeedBase(theme: GameTheme): Long = abs(theme.id.hashCode() % 1_000_000).toLong()
 
+    internal fun wordSearchGridSize(level: Int): Int = min(8 + band(level), 14)
+
+    internal fun wordSearchWordCount(level: Int): Int = min(5 + band(level) / 2, 10)
+
     fun wordSearchLevel(contentStore: ContentStore, theme: GameTheme, level: Int): WordSearchPuzzle {
         val b = band(level)
-        val gridSize = min(8 + b, 14)
-        val wordCount = min(5 + b / 2, 10)
+        val gridSize = wordSearchGridSize(level)
         val hintsAllowed = maxOf(1, 3 - b / 4)
         val base = themeSeedBase(theme)
 
-        val pool = contentStore.words(theme.id).filter { it.length <= gridSize }
-        val rng = SeededGenerator(base * 7919 + level * 13 + 1)
-        val selected = rng.shuffled(pool).take(wordCount)
+        // Dealt from a per-theme deck, so words don't repeat level to level.
+        val selected = WordDeck.words(
+            pool = contentStore.words(theme.id),
+            seed = base * 7919 + 1,
+            level = level,
+            gridSize = ::wordSearchGridSize,
+            wordCount = ::wordSearchWordCount,
+        )
 
         val (letters, placed) = WordSearchGenerator.generate(
             words = selected,

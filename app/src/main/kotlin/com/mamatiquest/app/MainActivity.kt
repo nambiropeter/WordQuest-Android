@@ -1,6 +1,7 @@
 package com.mamatiquest.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.mamatiquest.app.services.AdsManager
+import com.mamatiquest.app.services.DeepLinkBus
 import com.mamatiquest.app.services.PlayGamesReporter
 import com.mamatiquest.app.ui.WordQuestApp
 
@@ -28,9 +30,17 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         AdsManager.start(this)
 
+        if (savedInstanceState == null) DeepLinkBus.open(intent?.data)
+
         setContent {
             WordQuestApp()
         }
+    }
+
+    /** Widget / launcher-shortcut links while the app is already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        DeepLinkBus.open(intent.data)
     }
 
     /** Needed for TriviaActivityNotifier's Live-Activity-equivalent notification to actually show. */

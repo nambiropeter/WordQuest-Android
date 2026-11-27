@@ -6,7 +6,7 @@ import com.mamatiquest.app.models.PartyMode
 
 /**
  * Debug-only test hook (mirrors iOS `-partyMode`):
- * `adb shell am start -S -n com.mamatiquest.app/.MainActivity --es partyMode duel|tug|battle|classic
+ * `adb shell am start -S -n com.mamatiquest.app/.MainActivity --es partyMode duel|tug|battle|race|classic
  *   [--ei partyBots N] [--ez partyStart true] [--ei partyStartAfter S]` or `--ez partyJoin true`
  * opens Local Multiplayer, hosts (or joins the first room found) and fills it with bots.
  */

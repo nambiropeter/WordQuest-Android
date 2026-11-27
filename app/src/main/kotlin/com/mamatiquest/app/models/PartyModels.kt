@@ -11,18 +11,34 @@ import kotlinx.serialization.Serializable
  * on an older WordQuest can play Classic with updated ones. The new modes
  * travel inside one extra case, `{"type":"party","party":{...}}`: older builds
  * can't decode that type and drop it, and the host only lets a party mode start
- * when every human said hello with `v >= PARTY_VERSION`.
+ * when every human said hello with `v >= PARTY_VERSION`. v3 adds Word Race
+ * (see [PartyMode.minVersion]).
  */
-const val PARTY_VERSION = 2
+const val PARTY_VERSION = 3
 
 @Serializable
 enum class PartyMode(val title: String, val subtitle: String) {
     @SerialName("classic") CLASSIC("Classic", "Everyone answers the same questions. Up to 8 players."),
     @SerialName("duel") DUEL("Duel", "1 vs 1 trivia: speed round, steal round, double-points final."),
     @SerialName("tug") TUG("Tug of War", "Two teams. Fast correct answers pull the rope to your side."),
-    @SerialName("battle") BATTLE("Word Battle", "Two teams race to find words on one shared word search grid.");
+    @SerialName("battle") BATTLE("Word Battle", "Two teams race to find words on one shared word search grid."),
+    @SerialName("race") RACE("Word Race", "Every player for themselves on one word search grid. First to find a word scores it.");
 
     val isTeamMode get() = this == TUG || this == BATTLE
+
+    /** Modes played on the shared word search grid (Word Battle, Word Race). */
+    val isWordSearch get() = this == BATTLE || this == RACE
+
+    /** Lowest `hello.v` a guest needs: a v2 build can't decode `"mode":"race"`. */
+    val minVersion get() = if (this == RACE) 3 else 2
+
+    /** Label for the room's mode picker, short enough for five segments. */
+    val pickerTitle get() = when (this) {
+        TUG -> "Tug"
+        BATTLE -> "Battle"
+        RACE -> "Race"
+        else -> title
+    }
 }
 
 @Serializable
@@ -110,6 +126,11 @@ object PartyTeams {
     val names = listOf("Blue Team", "Pink Team")
 }
 
+/** Word Race: one colour per player (by seat), for their found words. */
+object PartyRacers {
+    val colors = listOf("#118AB2", "#EF476F", "#06D6A0", "#FB8500", "#7209B7", "#E9C46A", "#2A9D8F", "#E76F51")
+}
+
 object PartyReactions {
     val all = listOf(
         "gg" to "GG", "nice" to "Nice!", "fast" to "Too fast",
@@ -130,6 +151,9 @@ object PartyGrid {
         val placed = mutableListOf<String>()
         for (word in candidates) {
             if (placed.size >= count) break
+            // One word inside another (CAT, BOBCAT) would make the short one
+            // findable in two places, so each grid keeps only one of them.
+            if (placed.any { it.contains(word) || word.contains(it) }) continue
             for (attempt in 0 until 80) {
                 val (dr, dc) = directions.random()
                 val r0 = (0 until SIZE).random()

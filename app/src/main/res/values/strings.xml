@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">WordQuest</string>
+    <string name="shortcut_word_search">Word Search</string>
+    <string name="shortcut_trivia">Trivia</string>
+    <string name="shortcut_party_short">Friends</string>
+    <string name="shortcut_party">Play with Friends</string>
+    <string name="widget_description">Pick up the level you were on in one tap</string>
 </resources>

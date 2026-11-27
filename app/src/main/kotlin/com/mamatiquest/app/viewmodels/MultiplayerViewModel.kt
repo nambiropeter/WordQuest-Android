@@ -18,8 +18,10 @@ import com.mamatiquest.app.models.PARTY_VERSION
 import com.mamatiquest.app.models.PartyMode
 import com.mamatiquest.app.models.PartyMsg
 import com.mamatiquest.app.models.PartyPlayer
+import com.mamatiquest.app.models.PartyRacers
 import com.mamatiquest.app.models.PartyReactions
 import com.mamatiquest.app.models.PartyRoundKind
+import com.mamatiquest.app.models.PartyTeams
 import com.mamatiquest.app.models.PlayerInfo
 import com.mamatiquest.app.models.PlayerScore
 import com.mamatiquest.app.models.TriviaQuestion
@@ -408,11 +410,17 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun partyPlayer(id: String?) = partyPlayers.firstOrNull { it.id == id }
     val myTeam: Int get() = partyPlayer(myId)?.teamIndex ?: 0
+    /** Highlight colour for a player's words: their team's (Battle) or their own by seat (Race). */
+    fun claimColorHex(playerId: String?): String =
+        if (mode == PartyMode.RACE) {
+            val seat = partyPlayers.indexOfFirst { it.id == playerId }.coerceAtLeast(0)
+            PartyRacers.colors[seat % PartyRacers.colors.size]
+        } else PartyTeams.colors[if (partyPlayer(playerId)?.teamIndex == 1) 1 else 0]
     fun teamScore(team: Int) = partyPlayers.filter { it.teamIndex == team }.sumOf { party.scores[it.id] ?: 0 }
     fun versionOf(id: String): Int? = versions[id]
 
     val outdatedPlayers: List<String>
-        get() = players.filter { it.id != myId && (versions[it.id] ?: 1) < PARTY_VERSION }.map { it.name }
+        get() = players.filter { it.id != myId && (versions[it.id] ?: 1) < mode.minVersion }.map { it.name }
 
     val startProblem: String?
         get() = if (!isHost || mode == PartyMode.CLASSIC) null else partyHost?.startProblem(outdatedPlayers)
@@ -580,10 +588,10 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         val stats = (msg.stats ?: emptyList()).associateBy { it.playerId }
         scores = partyPlayers.map { p ->
             PlayerScore(p.id, p.name, party.scores[p.id] ?: 0,
-                stats[p.id]?.let { if (mode == PartyMode.BATTLE) it.words else it.correct } ?: 0)
+                stats[p.id]?.let { if (mode.isWordSearch) it.words else it.correct } ?: 0)
         }.sortedByDescending { it.score }
         phase = MultiplayerPhase.RESULTS
-        val iWon = if (mode == PartyMode.DUEL) msg.winnerId == myId else (msg.winnerTeam ?: -1) == myTeam
+        val iWon = if (mode == PartyMode.DUEL || mode == PartyMode.RACE) msg.winnerId == myId else (msg.winnerTeam ?: -1) == myTeam
         if (iWon && partyPlayers.any { !it.isBot && it.id != myId }) {
             gameServices.reportAchievement(GameServicesReporter.AchievementId.MULTIPLAYER_CHAMPION)
         }
