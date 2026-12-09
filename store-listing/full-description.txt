@@ -9,7 +9,7 @@ TRIVIA
 Five questions per level against the clock. Build a streak for a higher score, and keep a 50:50 lifeline in reserve for the question that catches you out. When you leave the app mid-round, a live notification keeps your score and countdown on screen.
 
 LOCAL MULTIPLAYER
-Play head-to-head trivia with up to eight people in the same room. Devices find each other over Bluetooth or your local Wi-Fi automatically — no accounts, no room codes, and no internet connection. One player hosts, everyone answers the same questions, and the final standings settle it.
+Play head-to-head trivia with up to eight people in the same room. Join the same Wi-Fi or one player's phone hotspot and devices find each other automatically — no accounts, no room codes, and no internet connection. One player hosts, everyone answers the same questions, and the final standings settle it.
 
 PROGRESS
 Levels unlock as you play, grouped into ten difficulty tiers of 100. Earn up to three stars on a level by finishing under par time without spending a hint, collect coins along the way, and pick up where you left off in any theme.
