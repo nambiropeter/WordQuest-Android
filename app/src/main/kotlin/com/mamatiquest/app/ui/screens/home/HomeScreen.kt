@@ -71,7 +71,7 @@ import com.mamatiquest.app.ui.theme.sfSymbolToIcon
 @Composable
 fun HomeScreen(
     onNavigateThemeSelect: (GameMode) -> Unit,
-    onNavigateMultiplayer: (GameTheme?) -> Unit,
+    onNavigateMultiplayer: (theme: GameTheme?, wordSearch: Boolean) -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateLevelMap: (GameMode, GameTheme) -> Unit,
 ) {
@@ -142,7 +142,7 @@ fun HomeScreen(
                     showLevelCaption = false,
                 ) {
                     HapticsManager.light()
-                    onNavigateMultiplayer(null)
+                    onNavigateMultiplayer(null, false)
                 }
             }
 
@@ -160,7 +160,7 @@ fun HomeScreen(
                 }
                 SuggestedCard(
                     houseAd = houseAd,
-                    onOpenMultiplayer = { onNavigateMultiplayer(null) },
+                    onOpenMultiplayer = { onNavigateMultiplayer(null, false) },
                     onOpenTheme = { quickPlayTheme = it },
                 )
             }
@@ -178,7 +178,7 @@ fun HomeScreen(
                 quickPlayTheme = null
                 when (choice) {
                     is QuickPlayChoice.Solo -> onNavigateLevelMap(choice.mode, theme)
-                    QuickPlayChoice.MultiplayerTrivia -> onNavigateMultiplayer(theme)
+                    is QuickPlayChoice.Multiplayer -> onNavigateMultiplayer(theme, choice.wordSearch)
                 }
             }
         }

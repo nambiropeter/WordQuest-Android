@@ -41,7 +41,13 @@ import java.util.concurrent.ConcurrentHashMap
  * hotspot) — the platform-specific Bluetooth stacks (Nearby Connections,
  * MultipeerConnectivity) can't talk to each other.
  */
-class LocalMultiplayerService(context: Context, private val localName: String) {
+class LocalMultiplayerService(context: Context, displayName: String) {
+    // DNS-SD names are limited to 63 UTF-8 bytes; an emoji-heavy name over that failed to register.
+    private val localName: String = displayName.let { n ->
+        var s = n
+        while (s.toByteArray(Charsets.UTF_8).size > 63) s = s.dropLast(1)
+        s.ifEmpty { "Player" }
+    }
     private val appContext = context.applicationContext
     private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -204,6 +210,7 @@ class LocalMultiplayerService(context: Context, private val localName: String) {
         nsdManager.resolveService(info, object : NsdManager.ResolveListener {
             override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
                 Log.w(TAG, "NSD resolve failed: $errorCode")
+                mainHandler.post { onPeerDisconnected?.invoke(endpointId) } // stop the "connecting" spinner
             }
 
             override fun onServiceResolved(resolved: NsdServiceInfo) {
@@ -214,6 +221,7 @@ class LocalMultiplayerService(context: Context, private val localName: String) {
                 }
                 if (address == null) {
                     Log.w(TAG, "Resolved $endpointId without an address")
+                    mainHandler.post { onPeerDisconnected?.invoke(endpointId) }
                     return
                 }
                 scope.launch {
@@ -221,6 +229,7 @@ class LocalMultiplayerService(context: Context, private val localName: String) {
                         addConnection(endpointId, Socket(address, resolved.port))
                     } catch (e: Exception) {
                         Log.w(TAG, "Connecting to $endpointId failed: ${e.message}")
+                        mainHandler.post { onPeerDisconnected?.invoke(endpointId) }
                     }
                 }
             }
@@ -254,6 +263,11 @@ class LocalMultiplayerService(context: Context, private val localName: String) {
         if (targets.isEmpty()) return
         val line = WireFormat.json.encodeToString(MultiplayerMessage.serializer(), message)
         scope.launch { targets.forEach { it.write(line) } }
+    }
+
+    /** Closes one peer's connection (e.g. turning away a mid-game joiner). */
+    fun disconnect(endpointId: String) {
+        connections[endpointId]?.close()
     }
 
     fun disconnect() {

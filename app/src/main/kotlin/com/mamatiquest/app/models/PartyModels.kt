@@ -176,6 +176,22 @@ object PartyGrid {
         return rows to placed.sorted()
     }
 
+    /**
+     * True when [cells] run in one straight line (row, column or diagonal), each step to the
+     * next neighbouring cell, all inside the grid. The host checks this so a claim can't pick
+     * letters from anywhere. Mirrors iOS `PartyGrid.isStraightLine`.
+     */
+    fun isStraightLine(cells: List<Int>): Boolean {
+        if (cells.size < 2 || cells.any { it !in 0 until SIZE * SIZE }) return false
+        val dr = cells[1] / SIZE - cells[0] / SIZE
+        val dc = cells[1] % SIZE - cells[0] % SIZE
+        if (kotlin.math.abs(dr) > 1 || kotlin.math.abs(dc) > 1 || (dr == 0 && dc == 0)) return false
+        for (i in 1 until cells.size) {
+            if (cells[i] / SIZE != cells[i - 1] / SIZE + dr || cells[i] % SIZE != cells[i - 1] % SIZE + dc) return false
+        }
+        return true
+    }
+
     fun spell(cells: List<Int>, rows: List<String>): String = buildString {
         for (idx in cells) {
             val r = idx / SIZE

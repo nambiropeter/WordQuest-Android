@@ -31,7 +31,11 @@ data class TriviaGameRoute(val theme: GameTheme, val level: Int)
 object SettingsRoute
 
 @Serializable
-data class MultiplayerRoute(val theme: GameTheme? = null)
+data class MultiplayerRoute(
+    val theme: GameTheme? = null,
+    /** Opened via a theme's With Others > Word Search: hosting starts in Word Race. */
+    val wordSearch: Boolean = false,
+)
 
 /**
  * Navigation-Compose's type-safe routes only auto-derive a [NavType] for

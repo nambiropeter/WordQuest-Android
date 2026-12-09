@@ -508,6 +508,7 @@ class PartyHost(
     private fun claim(playerId: String, word: String, cells: List<Int>) {
         val upper = word.uppercase()
         if (upper !in gridWords || claims.containsKey(upper) || player(playerId) == null) return
+        if (!PartyGrid.isStraightLine(cells)) return
         val spelled = PartyGrid.spell(cells, gridRows)
         if (spelled != upper && spelled.reversed() != upper) return
         claims[upper] = playerId

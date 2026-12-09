@@ -45,7 +45,8 @@ import androidx.compose.ui.graphics.Brush
 
 sealed class QuickPlayChoice {
     data class Solo(val mode: GameMode) : QuickPlayChoice()
-    data object MultiplayerTrivia : QuickPlayChoice()
+    /** [wordSearch] = Word Search picked, so the room starts in Word Race. */
+    data class Multiplayer(val wordSearch: Boolean) : QuickPlayChoice()
 }
 
 private enum class QuickPlayStep { PLAYER_COUNT, GAME }
@@ -103,7 +104,7 @@ fun ThemeQuickPlaySheetContent(theme: GameTheme, onConfirm: (QuickPlayChoice) ->
                     ChoiceRow(
                         icon = Icons.Filled.Group,
                         title = "With Others",
-                        subtitle = "Live trivia with nearby friends",
+                        subtitle = "Play live with nearby friends",
                         gradient = MultiplayerGradient,
                     ) {
                         wantsMultiplayer = true
@@ -115,12 +116,10 @@ fun ThemeQuickPlaySheetContent(theme: GameTheme, onConfirm: (QuickPlayChoice) ->
                     ChoiceRow(
                         icon = Icons.Filled.GridView,
                         title = "Word Search",
-                        subtitle = if (wantsMultiplayer) "Multiplayer coming soon" else "Find hidden words in the grid",
+                        subtitle = if (wantsMultiplayer) "Race nearby players on one grid" else "Find hidden words in the grid",
                         gradient = WordSearchModeGradient,
-                        disabled = wantsMultiplayer,
-                        badge = if (wantsMultiplayer) "SOON" else null,
                     ) {
-                        onConfirm(QuickPlayChoice.Solo(GameMode.WORD_SEARCH))
+                        onConfirm(if (wantsMultiplayer) QuickPlayChoice.Multiplayer(wordSearch = true) else QuickPlayChoice.Solo(GameMode.WORD_SEARCH))
                     }
                     ChoiceRow(
                         icon = Icons.AutoMirrored.Filled.Help,
@@ -128,7 +127,7 @@ fun ThemeQuickPlaySheetContent(theme: GameTheme, onConfirm: (QuickPlayChoice) ->
                         subtitle = if (wantsMultiplayer) "Host or join nearby players" else "Test your knowledge, beat the clock",
                         gradient = TriviaModeGradient,
                     ) {
-                        onConfirm(if (wantsMultiplayer) QuickPlayChoice.MultiplayerTrivia else QuickPlayChoice.Solo(GameMode.TRIVIA))
+                        onConfirm(if (wantsMultiplayer) QuickPlayChoice.Multiplayer(wordSearch = false) else QuickPlayChoice.Solo(GameMode.TRIVIA))
                     }
                 }
             }

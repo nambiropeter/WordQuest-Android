@@ -77,7 +77,7 @@ fun WordQuestApp() {
             composable<HomeRoute> {
                 HomeScreen(
                     onNavigateThemeSelect = { mode -> navController.navigate(ThemeSelectRoute(mode)) },
-                    onNavigateMultiplayer = { theme -> navController.navigate(MultiplayerRoute(theme)) },
+                    onNavigateMultiplayer = { theme, wordSearch -> navController.navigate(MultiplayerRoute(theme, wordSearch)) },
                     onNavigateSettings = { navController.navigate(SettingsRoute) },
                     onNavigateLevelMap = { mode, theme -> navController.navigate(LevelMapRoute(mode, theme)) },
                 )
@@ -163,7 +163,7 @@ fun WordQuestApp() {
                 typeMap = mapOf(typeOf<GameTheme?>() to NullableGameThemeNavType),
             ) { backStackEntry ->
                 val route = backStackEntry.toRoute<MultiplayerRoute>()
-                MultiplayerLobbyScreen(initialTheme = route.theme, onBack = { navController.popBackStack() })
+                MultiplayerLobbyScreen(initialTheme = route.theme, wordSearch = route.wordSearch, onBack = { navController.popBackStack() })
             }
         }
     }

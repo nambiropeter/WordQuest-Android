@@ -66,6 +66,8 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     var discoveredHosts by mutableStateOf<List<LocalMultiplayerService.DiscoveredHost>>(emptyList())
         private set
     var connectingToHostId by mutableStateOf<String?>(null)
+    /** Guest only: why the session ended under us (host left, game already running). */
+    var sessionEndedMessage by mutableStateOf<String?>(null)
 
     /** Theme ids picked in the room; empty = Mixed (all themes); several = a multi-theme game. */
     var selectedThemeIds by mutableStateOf<List<String>>(emptyList())
@@ -112,6 +114,8 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     private val cumulativeScores = mutableMapOf<String, PlayerScore>()
     private val endpointIdToPlayerId = mutableMapOf<String, String>()
     private var isResolvingQuestion = false
+    /** Bumped by leaveGame() so a pending "next question" step from the game just left can't run. */
+    private var gameGeneration = 0
 
     fun updatePlayerName(name: String) {
         val trimmed = name.trim()
@@ -184,9 +188,9 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         timerJob = viewModelScope.launch {
             while (true) {
                 delay(1000)
-                if (timeRemaining > 0) {
-                    timeRemaining--
-                } else {
+                if (timeRemaining > 0) timeRemaining--
+                // Resolve on the tick that reaches 0; waiting one more tick made every question last 16 s.
+                if (timeRemaining <= 0) {
                     if (role == MultiplayerRole.HOST) finishQuestion()
                     return@launch
                 }
@@ -218,8 +222,10 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         revealedCorrectIndex = correctIndex
         service?.send(MultiplayerMessage.QuestionResult(currentIndex, correctIndex, scoresArray))
 
+        val generation = gameGeneration
         viewModelScope.launch {
             delay(3000)
+            if (generation != gameGeneration || role != MultiplayerRole.HOST) return@launch
             val next = currentIndex + 1
             if (next >= fullQuestions.size) {
                 service?.send(MultiplayerMessage.GameOver(scoresArray))
@@ -233,6 +239,10 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun hostReceivedAnswer(playerId: String, questionIndex: Int, answerIndex: Int) {
         if (role != MultiplayerRole.HOST || questionIndex != currentIndex) return
+        val question = fullQuestions.getOrNull(currentIndex) ?: return
+        if (players.none { it.id == playerId }) return
+        if (answersThisQuestion.containsKey(playerId)) return // first answer counts; no changing it
+        if (answerIndex !in question.options.indices) return
         // Elapsed time is derived from the host's own receipt clock rather than trusting
         // the peer-reported value, since a modified client could otherwise always claim
         // elapsedMs = 0 for the maximum speed bonus every question.
@@ -286,13 +296,29 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun handlePeerConnected(endpointId: String) {
         service?.send(MultiplayerMessage.Hello(PlayerInfo(myId, playerName), PARTY_VERSION), to = listOf(endpointId))
-        if (role == MultiplayerRole.HOST) broadcastLobby()
+        // Not mid-game: a lobbyState would pull a late joiner into the room before their hello is turned away.
+        if (role == MultiplayerRole.HOST && phase != MultiplayerPhase.PLAYING) broadcastLobby()
     }
 
     private fun handlePeerDisconnected(endpointId: String) {
-        val id = endpointIdToPlayerId[endpointId] ?: return
+        if (role == MultiplayerRole.CLIENT) {
+            // A guest's only connection is the host's.
+            connectingToHostId = null
+            if (sessionEndedMessage == null) {
+                if (phase == MultiplayerPhase.LOBBY || phase == MultiplayerPhase.PLAYING) {
+                    sessionEndedMessage = "The host left the game."
+                } else if (phase == MultiplayerPhase.BROWSING && endpointIdToPlayerId.containsKey(endpointId)) {
+                    sessionEndedMessage = "Lost the connection to the host."
+                }
+            }
+            endpointIdToPlayerId.remove(endpointId)
+            return
+        }
+        val id = endpointIdToPlayerId.remove(endpointId) ?: return
+        // The same player may already be back on a new connection (rejoined before the old
+        // socket timed out); keep them in that case.
+        if (endpointIdToPlayerId.containsValue(id)) return
         players = players.filterNot { it.id == id }
-        endpointIdToPlayerId.remove(endpointId)
         if (role == MultiplayerRole.HOST) {
             partyHost?.remove(id)
             broadcastLobby()
@@ -306,6 +332,14 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     private fun handleMessage(message: MultiplayerMessage, endpointId: String) {
         when (message) {
             is MultiplayerMessage.Hello -> {
+                if (role == MultiplayerRole.HOST && phase == MultiplayerPhase.PLAYING && players.none { it.id == message.player.id }) {
+                    // Mid-game joiners never get the questions and stall every round; turn them
+                    // away (playerLeft with their own id tells them why).
+                    val svc = service
+                    svc?.send(MultiplayerMessage.PlayerLeft(message.player.id), to = listOf(endpointId))
+                    viewModelScope.launch { delay(500); svc?.disconnect(endpointId) }
+                    return
+                }
                 endpointIdToPlayerId[endpointId] = message.player.id
                 versions[message.player.id] = message.v ?: 1
                 if (role == MultiplayerRole.HOST && players.none { it.id == message.player.id }) {
@@ -341,7 +375,9 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
                 startLocalTimer()
             }
             is MultiplayerMessage.Answer -> {
-                hostReceivedAnswer(message.playerId, message.questionIndex, message.answerIndex)
+                // Score the player this connection said hello as, not the id in the message.
+                val id = endpointIdToPlayerId[endpointId] ?: return
+                hostReceivedAnswer(id, message.questionIndex, message.answerIndex)
             }
             is MultiplayerMessage.QuestionResult -> {
                 if (message.index != currentIndex) return
@@ -354,6 +390,12 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
                 checkChampionAchievement(message.scores)
             }
             is MultiplayerMessage.PlayerLeft -> {
+                if (role == MultiplayerRole.CLIENT && message.playerId == myId &&
+                    (phase == MultiplayerPhase.BROWSING || phase == MultiplayerPhase.LOBBY)
+                ) {
+                    sessionEndedMessage = "That game has already started. Try again when it's back in the room."
+                    return
+                }
                 players = players.filterNot { it.id == message.playerId }
             }
             is MultiplayerMessage.Party -> {
@@ -399,6 +441,11 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         endpointIdToPlayerId.clear()
         answersThisQuestion.clear()
         cumulativeScores.clear()
+        isResolvingQuestion = false
+        gameGeneration++
+        fullQuestions = emptyList()
+        currentIndex = 0
+        connectingToHostId = null
     }
 
     // region Party modes

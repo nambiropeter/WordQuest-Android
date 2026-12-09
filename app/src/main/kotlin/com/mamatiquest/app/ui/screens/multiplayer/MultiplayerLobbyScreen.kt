@@ -56,7 +56,7 @@ import com.mamatiquest.app.viewmodels.MultiplayerViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MultiplayerLobbyScreen(initialTheme: GameTheme?, onBack: () -> Unit) {
+fun MultiplayerLobbyScreen(initialTheme: GameTheme?, wordSearch: Boolean = false, onBack: () -> Unit) {
     val vm: MultiplayerViewModel = viewModel()
     var appliedInitialTheme by rememberSaveable { mutableStateOf(false) }
 
@@ -123,7 +123,7 @@ fun MultiplayerLobbyScreen(initialTheme: GameTheme?, onBack: () -> Unit) {
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             when (vm.phase) {
-                MultiplayerPhase.ROLE_SELECT -> RoleSelectContent(vm)
+                MultiplayerPhase.ROLE_SELECT -> RoleSelectContent(vm, wordSearch)
                 MultiplayerPhase.BROWSING -> BrowsingContent(vm)
                 MultiplayerPhase.LOBBY -> MultiplayerRoomScreen(vm)
                 MultiplayerPhase.PLAYING -> if (vm.mode == PartyMode.CLASSIC) MultiplayerGameScreen(vm) else PartyGameScreen(vm)
@@ -131,10 +131,27 @@ fun MultiplayerLobbyScreen(initialTheme: GameTheme?, onBack: () -> Unit) {
             }
         }
     }
+
+    vm.sessionEndedMessage?.let { message ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                vm.sessionEndedMessage = null
+                leaveAndPop()
+            },
+            title = { Text("Game ended") },
+            text = { Text(message) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    vm.sessionEndedMessage = null
+                    leaveAndPop()
+                }) { Text("OK") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun RoleSelectContent(vm: MultiplayerViewModel) {
+private fun RoleSelectContent(vm: MultiplayerViewModel, wordSearch: Boolean) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -148,7 +165,7 @@ private fun RoleSelectContent(vm: MultiplayerViewModel) {
             modifier = Modifier.size(46.dp),
         )
         Text(
-            "Play trivia with friends nearby",
+            "Play with friends nearby",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             textAlign = TextAlign.Center,
@@ -173,7 +190,10 @@ private fun RoleSelectContent(vm: MultiplayerViewModel) {
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Button(
-                onClick = { vm.startHosting() },
+                onClick = {
+                    vm.startHosting()
+                    if (wordSearch) vm.setPartyMode(PartyMode.RACE)
+                },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
