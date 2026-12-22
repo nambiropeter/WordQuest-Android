@@ -1,6 +1,7 @@
 package com.mamatiquest.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mamatiquest.app.data.ProgressStore
 import com.mamatiquest.app.models.GameMode
 import com.mamatiquest.app.models.GameTheme
 import com.mamatiquest.app.ui.theme.brush
@@ -45,14 +50,20 @@ fun ResultOverlay(
     onReplay: () -> Unit,
     onNext: () -> Unit,
     onHome: () -> Unit,
+    /** Shown instead of the share button when the round wasn't passed. */
+    failHint: String? = null,
 ) {
     val shareCard = rememberShareCardSharer(heroIcon = sfSymbolToIcon(theme.icon))
-    val hasNextLevel = level < GameMode.LEVEL_COUNT
+    val context = LocalContext.current
+    val hasNextLevel = level < GameMode.LEVEL_COUNT &&
+        (stars > 0 || ProgressStore.getInstance(context).isUnlocked(level + 1, mode, theme))
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
+            .background(Color.Black.copy(alpha = 0.55f))
+            // Swallow taps so the finished game behind the card can't be played on.
+            .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -64,7 +75,7 @@ fun ResultOverlay(
                 .padding(24.dp),
         ) {
             Text(
-                text = if (stars > 0) "Level Complete!" else "Time's Up",
+                text = if (stars > 0) "Level Complete!" else "Not Quite",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -91,6 +102,16 @@ fun ResultOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.7f),
             )
+
+            if (stars == 0 && failHint != null) {
+                Text(
+                    text = failHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    color = Color.White.copy(alpha = 0.9f),
+                )
+            }
 
             if (stars > 0) {
                 Button(

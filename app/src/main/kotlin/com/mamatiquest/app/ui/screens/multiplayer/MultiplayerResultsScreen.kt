@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mamatiquest.app.ui.components.ShareCard
 import com.mamatiquest.app.ui.components.rememberShareCardSharer
@@ -112,7 +113,17 @@ fun MultiplayerResultsScreen(vm: MultiplayerViewModel, onLeave: () -> Unit) {
 
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (vm.isHost) {
-                Button(onClick = { vm.startGame() }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                val problem = vm.startProblem
+                if (problem != null) {
+                    Text(
+                        problem,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF9800),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Button(onClick = { vm.startGame() }, enabled = problem == null, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Icon(Icons.Filled.Replay, contentDescription = null)
                     Text(" Play Again", fontWeight = FontWeight.Bold)
                 }

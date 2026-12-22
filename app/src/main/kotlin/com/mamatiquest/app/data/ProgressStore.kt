@@ -136,7 +136,9 @@ class ProgressStore private constructor(
             if (mode == GameMode.WORD_SEARCH) _wordSearchResults.value = updated else _triviaResults.value = updated
             persist(mode, updated)
 
-            val earnedCoins = stars * 10 + if (existing == null) 20 else 0
+            // Only stars not already earned on this level pay, so replays can't farm coins.
+            val newStars = maxOf(0, stars - (existing?.stars ?: 0))
+            val earnedCoins = newStars * 10 + if (existing == null) 20 else 0
             val newTotal = _totalCoins.value + earnedCoins
             _totalCoins.value = newTotal
             dataStore.edit { it[COINS_KEY] = newTotal }

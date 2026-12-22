@@ -88,19 +88,34 @@ class TriviaViewModel(
     val isLastQuestion: Boolean get() = currentIndex == totalQuestions - 1
 
     fun startQuestionTimer() {
-        stopTimer()
         timeRemaining = triviaLevel.timePerQuestion
         notifyActivity()
+        runTimer()
+    }
+
+    /**
+     * Called when the screen appears. The screen is rebuilt on a dark/light switch
+     * or a resize while this view model lives on, so an ongoing question carries on
+     * from the time it had left instead of getting a full clock again.
+     */
+    fun resumeQuestionTimer() {
+        if (isComplete || answerState != AnswerState.UNANSWERED) return
+        if (activityNotifierStarted) runTimer() else startQuestionTimer()
+    }
+
+    private fun runTimer() {
+        stopTimer()
         timerJob = viewModelScope.launch {
             while (isActive) {
                 delay(1000)
-                if (timeRemaining > 0) {
-                    timeRemaining--
-                    if (timeRemaining <= 3) SoundManager.tick()
-                } else {
+                if (timeRemaining > 0) timeRemaining--
+                // Expire on the tick that reaches 0; waiting one more tick gave every
+                // question an extra second.
+                if (timeRemaining <= 0) {
                     timeExpired()
                     return@launch
                 }
+                if (timeRemaining <= 3) SoundManager.tick()
             }
         }
     }
@@ -113,7 +128,8 @@ class TriviaViewModel(
             TriviaActivityNotifier.start(context, theme, level, totalQuestions, deadlineMillis)
         } else {
             TriviaActivityNotifier.update(
-                context, theme, level, currentIndex, totalQuestions, score, streak, deadlineMillis,
+                context, theme, level, currentIndex, totalQuestions, score, streak,
+                deadlineMillis.takeIf { answerState == AnswerState.UNANSWERED },
             )
         }
     }
@@ -179,6 +195,7 @@ class TriviaViewModel(
     }
 
     private fun finish() {
+        if (isComplete) return
         isComplete = true
         stopTimer()
         HapticsManager.playLevelComplete()
@@ -187,6 +204,8 @@ class TriviaViewModel(
             activityNotifierStarted = false
         }
 
+        // A failed round isn't a completion: no coins, and the next level stays locked.
+        if (!passed) return
         val stars = computeStars()
         progressStore.recordCompletion(
             level = level,
@@ -201,13 +220,17 @@ class TriviaViewModel(
         }
     }
 
+    /** Correct answers needed to pass: 60%, rounded up (3 of 5, 5 of 8). */
+    val requiredCorrect: Int get() = (totalQuestions * 6 + 9) / 10
+    val passed: Boolean get() = totalQuestions > 0 && correctCount >= requiredCorrect
+
     fun computeStars(): Int {
-        val ratio = if (totalQuestions == 0) 0.0 else correctCount.toDouble() / totalQuestions
+        if (!passed) return 0
+        val ratio = correctCount.toDouble() / totalQuestions
         return when {
             ratio >= 0.9 -> 3
-            ratio >= 0.6 -> 2
-            ratio > 0.0 -> 1
-            else -> 0
+            ratio >= 0.8 -> 2
+            else -> 1
         }
     }
 

@@ -74,6 +74,7 @@ class WordSearchViewModel(
 
     fun startTimer() {
         stopTimer()
+        if (isComplete) return
         timerJob = viewModelScope.launch {
             while (isActive) {
                 delay(1000)
@@ -101,18 +102,23 @@ class WordSearchViewModel(
         val selection = currentSelection
         dragStart = null
         currentSelection = emptyList()
-        if (selection.isNotEmpty()) checkSelection(selection)
+        if (selection.size > 1) checkSelection(selection)
     }
 
+    /**
+     * Matches by spelling, not by where the word was placed: a listed word can turn
+     * up a second time in the grid, and that copy is just as right.
+     */
     private fun checkSelection(selection: List<GridPosition>) {
-        val reversed = selection.reversed()
-        val index = puzzle.placedWords.indexOfFirst { !it.isFound && (it.path == selection || it.path == reversed) }
+        val spelled = selection.joinToString("") { puzzle.letters[it.row][it.col].toString() }
+        val backwards = spelled.reversed()
+        val index = puzzle.placedWords.indexOfFirst { !it.isFound && (it.word == spelled || it.word == backwards) }
 
         if (index >= 0) {
             val updated = puzzle.placedWords.toMutableList()
             updated[index] = updated[index].copy(isFound = true)
             puzzle = puzzle.copy(placedWords = updated)
-            foundPaths = foundPaths + listOf(updated[index].path)
+            foundPaths = foundPaths + listOf(selection)
             if (index == hintedWordIndex) {
                 hintedWordIndex = null
                 hintedPath = emptyList()

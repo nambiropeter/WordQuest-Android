@@ -119,7 +119,8 @@ fun WordQuestApp() {
                 WordSearchScreen(
                     theme = route.theme,
                     level = route.level,
-                    onBack = { navController.popToHome() },
+                    onBack = { navController.popBackStack() },
+                    onHome = { navController.popToHome() },
                     onReplay = {
                         navController.navigate(WordSearchGameRoute(route.theme, route.level)) {
                             popUpTo<WordSearchGameRoute> { inclusive = true }
@@ -141,7 +142,8 @@ fun WordQuestApp() {
                 TriviaScreen(
                     theme = route.theme,
                     level = route.level,
-                    onBack = { navController.popToHome() },
+                    onBack = { navController.popBackStack() },
+                    onHome = { navController.popToHome() },
                     onReplay = {
                         navController.navigate(TriviaGameRoute(route.theme, route.level)) {
                             popUpTo<TriviaGameRoute> { inclusive = true }

@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.mamatiquest.app.services.AdsManager
 import com.mamatiquest.app.services.DeepLinkBus
 import com.mamatiquest.app.services.PlayGamesReporter
+import com.mamatiquest.app.services.TriviaActivityNotifier
 import com.mamatiquest.app.ui.WordQuestApp
 
 class MainActivity : ComponentActivity() {
@@ -23,6 +24,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) com.mamatiquest.app.ui.screens.multiplayer.PartyDebugLaunch.read(intent)
         enableEdgeToEdge()
+        // Left over from a round that was open when the app was closed.
+        if (savedInstanceState == null) TriviaActivityNotifier.cancel(this)
 
         // Mirrors iOS's RootView `.task` block: authenticate with the game
         // services backend right at launch.

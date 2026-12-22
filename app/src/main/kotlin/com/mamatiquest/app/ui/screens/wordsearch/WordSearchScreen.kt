@@ -33,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mamatiquest.app.models.GameMode
 import com.mamatiquest.app.models.GameTheme
@@ -55,6 +55,7 @@ fun WordSearchScreen(
     theme: GameTheme,
     level: Int,
     onBack: () -> Unit,
+    onHome: () -> Unit,
     onReplay: () -> Unit,
     onNext: () -> Unit,
 ) {
@@ -69,9 +70,10 @@ fun WordSearchScreen(
     fun afterGame(navigate: () -> Unit) =
         if (activity != null) AdsManager.afterSoloGame(activity, GameMode.WORD_SEARCH, navigate) else navigate()
 
-    DisposableEffect(vm) {
+    // The clock only counts time spent looking at the grid, so it stops with the screen.
+    LifecycleStartEffect(vm) {
         vm.startTimer()
-        onDispose { vm.stopTimer() }
+        onStopOrDispose { vm.stopTimer() }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -111,7 +113,10 @@ fun WordSearchScreen(
             ) {
                 TopBar(vm = vm, theme = theme)
                 WordBank(vm = vm)
-                WordSearchGrid(vm = vm, modifier = Modifier.padding(horizontal = 12.dp))
+                // As big as fits both ways: on a wide screen the height is the limit.
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    WordSearchGrid(vm = vm, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+                }
             }
         }
 
@@ -125,7 +130,7 @@ fun WordSearchScreen(
                 // Every 10th solo game shows an interstitial before the tapped navigation.
                 onReplay = { afterGame(onReplay) },
                 onNext = { afterGame(onNext) },
-                onHome = { afterGame(onBack) },
+                onHome = { afterGame(onHome) },
             )
         }
     }

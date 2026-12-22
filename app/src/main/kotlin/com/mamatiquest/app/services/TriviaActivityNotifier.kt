@@ -1,14 +1,18 @@
 package com.mamatiquest.app.services
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.mamatiquest.app.MainActivity
 import com.mamatiquest.app.R
 import com.mamatiquest.app.models.GameTheme
 
@@ -26,6 +30,9 @@ import com.mamatiquest.app.models.GameTheme
 object TriviaActivityNotifier {
     private const val CHANNEL_ID = "trivia_round"
     private const val NOTIFICATION_ID = 4201
+
+    /** The system removes the notification this long after the question ends, even if the app was closed. */
+    private const val LINGER_MS = 30_000L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Bumped on every start() so a delayed cancel Runnable from a round that already
@@ -73,12 +80,13 @@ object TriviaActivityNotifier {
         totalQuestions: Int,
         score: Int,
         streak: Int,
-        questionDeadlineMillis: Long,
+        questionDeadlineMillis: Long?,
     ) {
         if (!canNotify(context)) return
         post(context, theme, level, questionIndex, totalQuestions, score, streak, questionDeadlineMillis)
     }
 
+    @SuppressLint("MissingPermission") // canNotify covers POST_NOTIFICATIONS
     fun end(context: Context, theme: GameTheme, level: Int, finalScore: Int) {
         if (!canNotify(context)) return
         val notification = builder(context)
@@ -97,6 +105,8 @@ object TriviaActivityNotifier {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
+    /** [questionDeadlineMillis] is null once the question is answered: no countdown to show. */
+    @SuppressLint("MissingPermission") // callers check canNotify, which covers POST_NOTIFICATIONS
     private fun post(
         context: Context,
         theme: GameTheme,
@@ -105,22 +115,37 @@ object TriviaActivityNotifier {
         totalQuestions: Int,
         score: Int,
         streak: Int,
-        questionDeadlineMillis: Long,
+        questionDeadlineMillis: Long?,
     ) {
-        val streakSuffix = if (streak > 1) " · 🔥$streak" else ""
+        val streakSuffix = if (streak > 1) " · Streak $streak" else ""
+        val timeLeft = questionDeadlineMillis?.let { maxOf(0L, it - System.currentTimeMillis()) } ?: 0L
         val notification = builder(context)
             .setContentTitle("${theme.name} · Level $level")
             .setContentText("Question ${questionIndex + 1} of $totalQuestions · Score $score$streakSuffix")
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
-            .setWhen(questionDeadlineMillis)
+            .setUsesChronometer(questionDeadlineMillis != null)
+            .setChronometerCountDown(questionDeadlineMillis != null)
+            .setShowWhen(questionDeadlineMillis != null)
+            .setWhen(questionDeadlineMillis ?: System.currentTimeMillis())
+            .setTimeoutAfter(timeLeft + LINGER_MS)
             .setProgress(totalQuestions, questionIndex, false)
             .build()
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
 
+    /** Same intent as the launcher icon, so a tap returns to the round instead of restarting the app. */
+    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun builder(context: Context) = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification_trivia)
+        .setContentIntent(openApp(context))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)

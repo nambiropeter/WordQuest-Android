@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import com.mamatiquest.app.ui.components.detectWordDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.sp
 import com.mamatiquest.app.models.GameTheme
 import com.mamatiquest.app.models.PartyGrid
@@ -438,25 +440,31 @@ private fun BattleStage(vm: MultiplayerViewModel) {
         Text("${battle.claims.size} of ${battle.words.size} words found · drag across a word to claim it",
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+        // On a wide screen the height is the limit, or the grid runs off the bottom.
+        val maxSide = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = maxSide),
+        ) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp)) {
                 val cellPx = constraints.maxWidth.toFloat() / N
                 Canvas(
                     modifier = Modifier.fillMaxSize().pointerInput(battle.rows) {
                         var start = -1
-                        detectDragGestures(
-                            onDragStart = { pos ->
+                        detectWordDrag(
+                            onStart = { pos ->
                                 start = cellAt(pos, cellPx)
                                 selection = if (start >= 0) listOf(start) else emptyList()
                             },
-                            onDrag = { change, _ ->
+                            onMove = { pos ->
                                 if (start >= 0) {
-                                    val next = straightLine(start, change.position, cellPx)
+                                    val next = straightLine(start, pos, cellPx)
                                     if (next.size != selection.size && next.size > 1) com.mamatiquest.app.services.HapticsManager.selection()
                                     selection = next
                                 }
                             },
-                            onDragEnd = {
+                            onEnd = {
                                 val sel = selection
                                 selection = emptyList()
                                 if (sel.size >= 3) {
@@ -465,7 +473,7 @@ private fun BattleStage(vm: MultiplayerViewModel) {
                                     if (word != null && !battle.claims.containsKey(word)) vm.partyClaim(word, sel)
                                 }
                             },
-                            onDragCancel = { selection = emptyList() },
+                            onCancel = { selection = emptyList() },
                         )
                     },
                 ) {

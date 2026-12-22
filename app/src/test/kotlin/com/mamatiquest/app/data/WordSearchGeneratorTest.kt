@@ -1,10 +1,12 @@
 package com.mamatiquest.app.data
 
+import com.mamatiquest.app.models.GameMode
 import com.mamatiquest.app.models.GridDirection
 import com.mamatiquest.app.models.GridPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class WordSearchGeneratorTest {
     private val words = listOf(
@@ -37,6 +39,24 @@ class WordSearchGeneratorTest {
         val b = WordSearchGenerator.generate(words.take(8), 12, 42, 0.5f)
         assertEquals(a.first, b.first)
         assertEquals(a.second.map { it.path }, b.second.map { it.path })
+    }
+
+    /** Real word lists, every level size: a listed word must never be missing from its grid. */
+    @Test
+    fun everyLevelPlacesAllItsWords() {
+        val files = File("src/main/assets/content").listFiles { f -> f.name.startsWith("words_") }!!
+        assertEquals(8, files.size)
+        for (file in files) {
+            val pool = Regex("\"([A-Z]+)\"").findAll(file.readText()).map { it.groupValues[1] }.toList()
+            for (level in 1..GameMode.LEVEL_COUNT step 3) {
+                val gridSize = LevelCatalog.wordSearchGridSize(level)
+                val chosen = WordDeck.words(
+                    pool, 7L, level, LevelCatalog::wordSearchGridSize, LevelCatalog::wordSearchWordCount,
+                )
+                val (_, placed) = WordSearchGenerator.generate(chosen, gridSize, level * 3L + 2, level / 1000f)
+                assertEquals("${file.name} level $level", chosen.toSet(), placed.map { it.word }.toSet())
+            }
+        }
     }
 
     private fun occurrences(grid: List<List<Char>>, word: String): List<List<GridPosition>> {

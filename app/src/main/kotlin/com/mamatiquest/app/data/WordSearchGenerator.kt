@@ -25,12 +25,34 @@ object WordSearchGenerator {
     private val ALPHABET = ('A'..'Z').toList()
     private val EASY_DIRECTIONS = setOf(GridDirection.RIGHT, GridDirection.DOWN)
 
-    /** @param difficulty 0.0 (easiest) to 1.0 (hardest). */
+    /**
+     * If the grid fills up before every word fits, starts over with a new seed; the
+     * first attempt is unchanged, so levels that worked stay the same.
+     *
+     * @param difficulty 0.0 (easiest) to 1.0 (hardest).
+     */
     fun generate(
         words: List<String>,
         gridSize: Int,
         seed: Long,
         difficulty: Float = 0f,
+    ): Pair<List<List<Char>>, List<PlacedWord>> {
+        val wanted = words.count { it.length <= gridSize }
+        var best = attempt(words, gridSize, seed, difficulty)
+        var retry = 1
+        while (best.second.size < wanted && retry <= 20) {
+            val next = attempt(words, gridSize, seed + retry * 1_000_003L, difficulty)
+            if (next.second.size > best.second.size) best = next
+            retry++
+        }
+        return best
+    }
+
+    private fun attempt(
+        words: List<String>,
+        gridSize: Int,
+        seed: Long,
+        difficulty: Float,
     ): Pair<List<List<Char>>, List<PlacedWord>> {
         val d = difficulty.coerceIn(0f, 1f)
         val rng = SeededGenerator(seed)

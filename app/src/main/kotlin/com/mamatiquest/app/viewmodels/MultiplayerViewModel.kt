@@ -118,13 +118,15 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     private var gameGeneration = 0
 
     fun updatePlayerName(name: String) {
-        val trimmed = name.trim()
-        playerName = trimmed.ifEmpty { "Player" }
-        prefs.edit().putString(KEY_PLAYER_NAME, playerName).apply()
+        playerName = name // exactly as typed, so spaces and an empty field work while editing
+        prefs.edit().putString(KEY_PLAYER_NAME, publicName).apply()
     }
 
+    /** What other players see. */
+    private val publicName: String get() = playerName.trim().ifEmpty { "Player" }
+
     private fun setupService() {
-        val s = LocalMultiplayerService(getApplication(), "$playerName#${myId.take(4)}")
+        val s = LocalMultiplayerService(getApplication(), "$publicName#${myId.take(4)}")
         s.onPeerConnected = { endpointId -> handlePeerConnected(endpointId) }
         s.onPeerDisconnected = { endpointId -> handlePeerDisconnected(endpointId) }
         s.onReceive = { message, endpointId -> handleMessage(message, endpointId) }
@@ -137,8 +139,8 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         role = MultiplayerRole.HOST
         setupService()
         service?.startHosting()
-        players = listOf(PlayerInfo(myId, playerName))
-        partyHost = PartyHost(myId, playerName, contentStore) { msg ->
+        players = listOf(PlayerInfo(myId, publicName))
+        partyHost = PartyHost(myId, publicName, contentStore) { msg ->
             service?.send(MultiplayerMessage.Party(msg))
             applyParty(msg)
         }.also { host -> host.update { it.copy(themeIds = selectedThemeIds) } }
@@ -162,6 +164,7 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         themeForGame = theme
         questions = qs.map { NetworkQuestion(it.text, it.options) }
         timePerQuestion = 15
+        scores = emptyList() // a rematch starts from zero, not from last game's scoreboard
         cumulativeScores.clear()
         players.forEach { cumulativeScores[it.id] = PlayerScore(it.id, it.name, 0, 0) }
 
@@ -248,7 +251,15 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         // elapsedMs = 0 for the maximum speed bonus every question.
         val elapsedMs = (System.currentTimeMillis() - questionStartedAtMs).toInt().coerceIn(0, timePerQuestion * 1000)
         answersThisQuestion[playerId] = answerIndex to elapsedMs
-        if (answersThisQuestion.size >= players.size) finishQuestion()
+        finishIfEveryoneAnswered()
+    }
+
+    /**
+     * Checks the players still here, not the number of answers: someone who answered
+     * and then left must not count for a player who is still thinking.
+     */
+    private fun finishIfEveryoneAnswered() {
+        if (players.all { answersThisQuestion.containsKey(it.id) }) finishQuestion()
     }
 
     // endregion
@@ -295,7 +306,7 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun handlePeerConnected(endpointId: String) {
-        service?.send(MultiplayerMessage.Hello(PlayerInfo(myId, playerName), PARTY_VERSION), to = listOf(endpointId))
+        service?.send(MultiplayerMessage.Hello(PlayerInfo(myId, publicName), PARTY_VERSION), to = listOf(endpointId))
         // Not mid-game: a lobbyState would pull a late joiner into the room before their hello is turned away.
         if (role == MultiplayerRole.HOST && phase != MultiplayerPhase.PLAYING) broadcastLobby()
     }
@@ -322,6 +333,8 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
         if (role == MultiplayerRole.HOST) {
             partyHost?.remove(id)
             broadcastLobby()
+            // If they were the only one left to answer, don't wait out the clock.
+            if (mode == PartyMode.CLASSIC && phase == MultiplayerPhase.PLAYING) finishIfEveryoneAnswered()
         }
     }
 
@@ -363,6 +376,7 @@ class MultiplayerViewModel(application: Application) : AndroidViewModel(applicat
                 questions = message.questions
                 timePerQuestion = message.timePerQuestion
                 themeForGame = message.theme
+                scores = emptyList()
                 phase = MultiplayerPhase.PLAYING
             }
             is MultiplayerMessage.QuestionStart -> {

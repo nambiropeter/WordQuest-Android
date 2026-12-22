@@ -62,6 +62,7 @@ fun TriviaScreen(
     theme: GameTheme,
     level: Int,
     onBack: () -> Unit,
+    onHome: () -> Unit,
     onReplay: () -> Unit,
     onNext: () -> Unit,
 ) {
@@ -77,7 +78,7 @@ fun TriviaScreen(
         if (activity != null) AdsManager.afterSoloGame(activity, GameMode.TRIVIA, navigate) else navigate()
 
     DisposableEffect(vm) {
-        vm.startQuestionTimer()
+        vm.resumeQuestionTimer()
         onDispose { vm.stopTimer() }
     }
 
@@ -159,7 +160,8 @@ fun TriviaScreen(
                 // Every 10th solo game shows an interstitial before the tapped navigation.
                 onReplay = { afterGame(onReplay) },
                 onNext = { afterGame(onNext) },
-                onHome = { afterGame(onBack) },
+                onHome = { afterGame(onHome) },
+                failHint = "You got ${vm.correctCount} right. Get ${vm.requiredCorrect} of ${vm.totalQuestions} to pass.",
             )
         }
     }
